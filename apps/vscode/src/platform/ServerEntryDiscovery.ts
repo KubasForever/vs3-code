@@ -16,9 +16,9 @@ export function resolveServerEntryPath(options: {
   }
 
   const candidates = [
+    NodePath.resolve(options.extensionPath, "server", "dist", "bin.mjs"),
     NodePath.resolve(options.extensionPath, "..", "server", "dist", "bin.mjs"),
     NodePath.resolve(options.extensionPath, "..", "..", "apps", "server", "dist", "bin.mjs"),
-    NodePath.resolve(options.extensionPath, "server", "dist", "bin.mjs"),
   ];
 
   for (const candidate of candidates) {

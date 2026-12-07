@@ -1,0 +1,55 @@
+name: VS3 Code Validation
+
+on:
+  push:
+    branches:
+      - feat/vscode-foundation
+      - main
+    paths:
+      - "apps/vscode/**"
+      - "apps/web/**"
+      - "packages/**"
+      - ".github/workflows/vs3code-validate.yml"
+  pull_request:
+    paths:
+      - "apps/vscode/**"
+      - "apps/web/**"
+      - "packages/**"
+      - ".github/workflows/vs3code-validate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-vs3code-macos-arm64:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint VS3 Code extension
+        run: pnpm vp lint apps/vscode
+
+      - name: Typecheck VS3 Code extension
+        run: pnpm vp run --filter vs3-code typecheck
+
+      - name: Build server bundle
+        run: pnpm vp run --filter t3 build:bundle
+
+      - name: Run VS3 Code unit and integration tests
+        run: pnpm vp run --filter vs3-code test
+
+      - name: Package macOS ARM64 VSIX (validation only, no publish)
+        run: pnpm vp run --filter vs3-code package:vsix

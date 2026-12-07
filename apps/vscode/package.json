@@ -1,7 +1,7 @@
 {
   "name": "vs3-code",
   "displayName": "VS3 Code",
-  "version": "0.1.0-m2.0",
+  "version": "0.1.0-alpha.1",
   "private": true,
   "description": "Unofficial open-source VS Code extension fork based on T3 Code for multi-agent orchestration.",
   "categories": [
@@ -24,7 +24,9 @@
     "test:unit": "vp test run test/unit",
     "test:integration": "vp test run test/integration",
     "test:extension-host": "vp pack && node test/extension-host/runTest.mjs",
-    "build:webview": "cd ../web && vp build --config ../vscode/webview/vite.config.ts"
+    "build:webview": "cd ../web && vp build --config ../vscode/webview/vite.config.ts",
+    "package:server": "node scripts/stage-server.mjs",
+    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.1-darwin-arm64.vsix"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -514,6 +516,7 @@
   "extensionKind": [
     "workspace"
   ],
+  "icon": "media/vs3code-icon.png",
   "engines": {
     "vscode": "^1.96.0"
   },
