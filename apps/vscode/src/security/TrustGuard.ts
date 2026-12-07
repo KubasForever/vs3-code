@@ -9,6 +9,7 @@ export interface WorkspaceFolderSnapshot {
 export interface WorkspaceTrustProvider {
   readonly isTrusted: boolean;
   readonly remoteName?: string | undefined;
+  readonly allowRemoteHost?: boolean | undefined;
   readonly workspaceFolders: ReadonlyArray<WorkspaceFolderSnapshot>;
   onDidGrantWorkspaceTrust(listener: () => void): { dispose(): void };
 }
@@ -115,6 +116,12 @@ export class TrustGuard {
         `virtual workspace schemes (${state.unsupportedSchemes.join(", ")}) are not supported in M1`,
       );
     }
+    if (state.kind === "trusted-remote" && this.#provider.allowRemoteHost !== true) {
+      throw new UnsupportedWorkspaceError(
+        "startManagedServer",
+        `remote host "${state.remoteName}" is unverified in this alpha; enable vs3code.experimental.allowRemoteHost to opt in`,
+      );
+    }
     if (state.kind === "trusted-empty" && !options?.allowEmptyWindow) {
       throw new UnsupportedWorkspaceError(
         "startManagedServer",
@@ -134,9 +141,18 @@ export class TrustGuard {
         `virtual workspace schemes (${state.unsupportedSchemes.join(", ")}) do not support local write operations`,
       );
     }
+    if (state.kind === "trusted-remote" && this.#provider.allowRemoteHost !== true) {
+      throw new UnsupportedWorkspaceError(
+        operation,
+        `remote host "${state.remoteName}" mutations are blocked in this alpha; enable vs3code.experimental.allowRemoteHost to opt in`,
+      );
+    }
   }
 
   assertCanInvokeRpc(method: string, input?: unknown): void {
+    const scopes = clientRpcRequiredScopes(method, input);
+    const requiresPrivilegedScope =
+      scopes.length === 0 || scopes.some((scope) => !READ_ONLY_SAFE_SCOPES.has(scope));
     if (this.#provider.isTrusted) {
       const state = this.classify();
       if (state.kind === "unsupported-virtual") {
@@ -145,11 +161,18 @@ export class TrustGuard {
           `virtual workspace schemes (${state.unsupportedSchemes.join(", ")}) are not supported in M1`,
         );
       }
+      if (
+        requiresPrivilegedScope &&
+        state.kind === "trusted-remote" &&
+        this.#provider.allowRemoteHost !== true
+      ) {
+        throw new UnsupportedWorkspaceError(
+          `rpc:${method}`,
+          `remote host "${state.remoteName}" mutations are blocked in this alpha`,
+        );
+      }
       return;
     }
-    const scopes = clientRpcRequiredScopes(method, input);
-    const requiresPrivilegedScope =
-      scopes.length === 0 || scopes.some((scope) => !READ_ONLY_SAFE_SCOPES.has(scope));
     if (requiresPrivilegedScope) {
       throw new WorkspaceUntrustedError(`rpc:${method}`);
     }

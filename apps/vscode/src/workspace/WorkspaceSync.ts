@@ -136,8 +136,13 @@ export class WorkspaceSync {
 
   #computeSnapshot(): WorkspaceSyncSnapshot {
     const trusted = this.#trustGuard.isTrusted;
+    const classification = this.#trustGuard.classify();
     const { localFolders, unsupportedSchemes } = normalizeWorkspaceFolders(
       this.#host.getWorkspaceFolders(),
+      {
+        remoteName:
+          classification.kind === "trusted-remote" ? classification.remoteName : undefined,
+      },
     );
     const associationsByEnv = new Map<EnvironmentId, ProjectResolutionResult>();
 

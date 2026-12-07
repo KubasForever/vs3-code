@@ -321,4 +321,34 @@ describe("ViewStateStore, OrchestrationProjection, and Scalability", () => {
 
     store.dispose();
   });
+
+  it("preserves hydrated threads when upstream emits a metadata-only snapshot at the same sequence", () => {
+    const store = new ViewStateStore();
+    const envId = EnvironmentId.make("env-resync");
+    store.upsertEnvironment({
+      environmentId: envId,
+      label: "Local",
+      kind: "local-managed",
+      connectionStatus: "ready",
+    });
+
+    store.applyShellSnapshot(envId, {
+      schemaVersion: 2,
+      snapshotSequence: 40,
+      projects: [makeProject("p-1", "/tmp/p1")],
+      threads: [makeThread("t-1", "p-1", { title: "Keep Me" })],
+      archivedThreads: [],
+    });
+    expect(store.getThreads({ environmentId: envId }).map((t) => t.id)).toEqual(["t-1"]);
+
+    store.applyShellSnapshot(envId, {
+      schemaVersion: 2,
+      snapshotSequence: 40,
+      projects: [makeProject("p-1", "/tmp/p1")],
+      threads: [],
+      archivedThreads: [],
+    });
+    expect(store.getThreads({ environmentId: envId }).map((t) => t.id)).toEqual(["t-1"]);
+    store.dispose();
+  });
 });

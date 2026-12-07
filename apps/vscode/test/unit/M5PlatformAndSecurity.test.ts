@@ -64,8 +64,22 @@ describe("M5 Remote environments, cross-platform paths, and adversarial security
       roots: ["/home/dev/app"],
       multiRoot: false,
     });
-    expect(() => remoteGuard.assertCanStartManagedServer()).not.toThrow();
+    expect(() => remoteGuard.assertCanStartManagedServer()).toThrow(/unverified in this alpha/);
+    expect(() => remoteGuard.assertCanRunWorkspaceWrite("checkpointRestore")).toThrow(
+      /mutations are blocked/,
+    );
     remoteGuard.dispose();
+
+    const optedInRemoteGuard = new TrustGuard({
+      isTrusted: true,
+      remoteName: "ssh-remote",
+      allowRemoteHost: true,
+      workspaceFolders: [{ name: "app", scheme: "file", fsPath: "/home/dev/app" }],
+      onDidGrantWorkspaceTrust: () => ({ dispose: () => undefined }),
+    });
+    expect(() => optedInRemoteGuard.assertCanStartManagedServer()).not.toThrow();
+    expect(() => optedInRemoteGuard.assertCanRunWorkspaceWrite("checkpointRestore")).not.toThrow();
+    optedInRemoteGuard.dispose();
 
     const virtualGuard = new TrustGuard({
       isTrusted: true,

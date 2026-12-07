@@ -153,13 +153,22 @@ export class ViewStateStore {
     for (const project of snapshot.projects) {
       env.projects.set(project.id, project);
     }
-    env.activeThreads.clear();
-    for (const thread of snapshot.threads) {
-      env.activeThreads.set(thread.id, thread);
-    }
-    env.archivedThreads.clear();
-    for (const thread of snapshot.archivedThreads) {
-      env.archivedThreads.set(thread.id, thread);
+    // Upstream project-enrichment resyncs can emit a metadata-only snapshot at the same
+    // sequence with empty thread arrays; preserve already-hydrated threads in that case.
+    const isMetadataOnlyResync =
+      snapshot.snapshotSequence === env.lastSequence &&
+      snapshot.threads.length === 0 &&
+      snapshot.archivedThreads.length === 0 &&
+      (env.activeThreads.size > 0 || env.archivedThreads.size > 0);
+    if (!isMetadataOnlyResync) {
+      env.activeThreads.clear();
+      for (const thread of snapshot.threads) {
+        env.activeThreads.set(thread.id, thread);
+      }
+      env.archivedThreads.clear();
+      for (const thread of snapshot.archivedThreads) {
+        env.archivedThreads.set(thread.id, thread);
+      }
     }
     env.lastSequence = snapshot.snapshotSequence;
     env.stale = env.connectionStatus !== "ready";

@@ -58,6 +58,7 @@ export interface CanonicalWorkspaceFolder {
   readonly canonicalPath: string;
   readonly exists: boolean;
   readonly isSymlink: boolean;
+  readonly hostIdentity?: HostWorkspaceIdentity;
 }
 
 export function canonicalizeLocalPath(inputPath: string): {
@@ -89,7 +90,13 @@ export function canonicalizeLocalPath(inputPath: string): {
   }
 }
 
-export function normalizeWorkspaceFolders(folders: ReadonlyArray<WorkspaceFolderSnapshot>): {
+export function normalizeWorkspaceFolders(
+  folders: ReadonlyArray<WorkspaceFolderSnapshot>,
+  hostContext?: {
+    readonly remoteName?: string | undefined;
+    readonly authority?: string | undefined;
+  },
+): {
   readonly localFolders: ReadonlyArray<CanonicalWorkspaceFolder>;
   readonly unsupportedSchemes: ReadonlyArray<string>;
 } {
@@ -113,6 +120,11 @@ export function normalizeWorkspaceFolders(folders: ReadonlyArray<WorkspaceFolder
       canonicalPath: info.canonicalPath,
       exists: info.exists,
       isSymlink: info.isSymlink,
+      hostIdentity: buildHostWorkspaceIdentity({
+        canonicalPath: info.canonicalPath,
+        remoteName: hostContext?.remoteName,
+        authority: hostContext?.authority,
+      }),
     });
   }
 

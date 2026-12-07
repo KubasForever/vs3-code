@@ -464,6 +464,12 @@
           "scope": "application",
           "description": "Automatically start the managed server when activating in a trusted local workspace."
         },
+        "vs3code.experimental.allowRemoteHost": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Allow starting the managed server and workspace mutations on unverified VS Code remote hosts (SSH, Dev Containers, WSL). Disabled by default in the macOS private alpha."
+        },
         "vs3code.multiWindowMode": {
           "type": "string",
           "enum": [

@@ -92,6 +92,12 @@ export class SubscriptionCoordinator {
       onItem: (item) => {
         if (generation !== this.#shellGeneration) return;
         const { needsResnapshot } = this.#store.applyShellStreamItem(environmentId, item);
+        if (item.kind === "snapshot") {
+          this.#logger.info(
+            "SubscriptionCoordinator",
+            `Applied shell snapshot seq=${item.snapshot.snapshotSequence} projects=${item.snapshot.projects.length} threads=${item.snapshot.threads.length} archived=${item.snapshot.archivedThreads.length}`,
+          );
+        }
         if (
           item.kind === "snapshot" ||
           item.kind === "project.updated" ||

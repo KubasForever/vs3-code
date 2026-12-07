@@ -25,9 +25,11 @@ import {
   WS_METHODS,
   type EnvironmentId,
   type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
   type RunId,
+  type RuntimeRequestId,
   type ServerConfig,
   type TerminalAttachStreamEvent,
   type TerminalSessionSnapshot,
@@ -434,6 +436,59 @@ export class VsCodeClientRuntime {
     );
   }
 
+  async launchThreadTurn(params: {
+    readonly projectId: ProjectId;
+    readonly title: string;
+    readonly instanceId?: ProviderInstanceId;
+    readonly model?: string;
+    readonly prompt: string;
+    readonly workspaceStrategy?: OrchestrationV2ThreadLaunchWorkspaceStrategy;
+  }): Promise<ThreadId> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("launchThreadTurn");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.launchThread");
+    const threadId = ThreadId.make(`vs3-thread-${NodeCrypto.randomUUID().slice(0, 8)}`);
+    const launched = await this.#withActiveSession((client) =>
+      client["orchestration.launchThread"]({
+        commandId: CommandId.make(`cmd-launch-${NodeCrypto.randomUUID().slice(0, 8)}`),
+        creationSource: "web",
+        threadId,
+        projectId: params.projectId,
+        title: params.title,
+        modelSelection: {
+          instanceId: params.instanceId ?? ProviderInstanceId.make("devReplay"),
+          model: params.model ?? "multi-turn",
+        },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        workspaceStrategy: params.workspaceStrategy ?? { type: "root" },
+        initialMessage: {
+          messageId: MessageId.make(`msg-${NodeCrypto.randomUUID().slice(0, 8)}`),
+          text: params.prompt,
+          attachments: [],
+        },
+      }),
+    );
+    return launched.threadId;
+  }
+
+  async respondToRuntimeRequest(params: {
+    readonly threadId: ThreadId;
+    readonly requestId: RuntimeRequestId;
+    readonly decision: "accept" | "decline";
+  }): Promise<void> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("respondToRuntimeRequest");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    await this.#withActiveSession((client) =>
+      client["orchestration.dispatchCommand"]({
+        type: "runtime-request.respond",
+        commandId: CommandId.make(`cmd-req-${NodeCrypto.randomUUID().slice(0, 8)}`),
+        threadId: params.threadId,
+        requestId: params.requestId,
+        decision: params.decision,
+      }),
+    );
+  }
+
   async rollbackCheckpoint(params: {
     readonly threadId: ThreadId;
     readonly scopeId: CheckpointScopeId;
@@ -607,6 +662,57 @@ export class VsCodeClientRuntime {
                 : {},
             ).pipe(
               Stream.runForEach((item: OrchestrationV2ShellStreamItem) =>
+                Effect.sync(() => options.onItem(item)),
+              ),
+            );
+          }),
+        );
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            options.onError?.(cause);
+          }),
+        ),
+      ),
+    );
+
+    return {
+      dispose: async () => {
+        await runtime.runPromise(Fiber.interrupt(fiber)).catch(() => undefined);
+      },
+    };
+  }
+
+  startThreadSubscription(options: {
+    readonly threadId: ThreadId;
+    readonly onItem: (item: OrchestrationV2ThreadStreamItem) => void;
+    readonly onError?: (error: unknown) => void;
+  }): { dispose(): Promise<void> } {
+    const runtime = this.#managedRuntime;
+    const envId = this.#activeEnvironmentId;
+    if (!runtime || !envId) {
+      throw new Error("Cannot subscribe to thread: ClientRuntime is not connected.");
+    }
+
+    const fiber = runtime.runFork(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.run(
+          envId,
+          Effect.gen(function* () {
+            const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+            const current = yield* SubscriptionRef.get(supervisor.session);
+            if (Option.isNone(current)) {
+              return yield* Effect.fail(
+                new Error("No active RPC session for thread subscription."),
+              );
+            }
+            yield* current.value.ready;
+            yield* current.value.client["orchestration.subscribeThread"]({
+              threadId: options.threadId,
+              acceptTextDeltas: false,
+            }).pipe(
+              Stream.runForEach((item: OrchestrationV2ThreadStreamItem) =>
                 Effect.sync(() => options.onItem(item)),
               ),
             );

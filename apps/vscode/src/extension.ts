@@ -109,6 +109,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     get remoteName() {
       return vscode.env.remoteName;
     },
+    get allowRemoteHost() {
+      return vscode.workspace
+        .getConfiguration("vs3code")
+        .get<boolean>("experimental.allowRemoteHost", false);
+    },
     get workspaceFolders() {
       return readWorkspaceFolders();
     },
