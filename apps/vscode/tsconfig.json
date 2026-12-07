@@ -1,0 +1,26 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "types": ["node"],
+    "lib": ["ESNext", "DOM", "esnext.disposable"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnosticSeverity": {
+          "nodeBuiltinImport": "off",
+          "extendsNativeError": "off",
+          "globalDate": "off",
+          "globalConsole": "off",
+          "globalRandom": "off",
+          "globalTimers": "off",
+          "globalFetch": "off",
+          "globalJsonInEffect": "off",
+          "globalErrorInEffectFailure": "off",
+          "effectFnOpportunity": "off"
+        }
+      }
+    ]
+  },
+  "include": ["src", "test", "vite.config.ts"]
+}

@@ -1,0 +1,157 @@
+{
+  "name": "vs3-code",
+  "displayName": "VS3 Code",
+  "version": "0.1.0-m1.0",
+  "private": true,
+  "description": "Unofficial open-source VS Code extension fork based on T3 Code for multi-agent orchestration.",
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KubasForever/vs3-code.git"
+  },
+  "publisher": "kubasforever",
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "scripts": {
+    "build": "vp pack",
+    "dev": "vp pack --watch",
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run test/unit test/integration",
+    "test:unit": "vp test run test/unit",
+    "test:integration": "vp test run test/integration",
+    "test:extension-host": "vp pack && node test/extension-host/runTest.mjs"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@t3tools/client-runtime": "workspace:*",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "workspace:*",
+    "effect": "catalog:",
+    "ws": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@types/vscode": "1.96.0",
+    "@types/ws": "catalog:",
+    "@vscode/test-electron": "2.5.2",
+    "vite-plus": "catalog:"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "vs3code.startServer",
+        "title": "Start Server",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.stopServer",
+        "title": "Stop Server",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.restartServer",
+        "title": "Restart Server",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.showServerStatus",
+        "title": "Show Server Status",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.showDiagnostics",
+        "title": "Show Diagnostics",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.runConnectionTest",
+        "title": "Run Connection Test",
+        "category": "VS3 Code"
+      }
+    ],
+    "configuration": {
+      "title": "VS3 Code",
+      "properties": {
+        "vs3code.nodePath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Optional explicit path to a Node.js >=26 executable used to run the out-of-process server. When empty, VS3 Code discovers Vite+ or PATH runtimes deterministically."
+        },
+        "vs3code.serverEntryPath": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Optional explicit path to the server entrypoint (apps/server/dist/bin.mjs)."
+        },
+        "vs3code.stateDir": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "description": "Optional isolated VS3 Code state directory. Defaults to extension globalStorage. Must never point to ~/.t3/userdata."
+        },
+        "vs3code.autoStart": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "description": "Automatically start the managed server when activating in a trusted local workspace."
+        },
+        "vs3code.multiWindowMode": {
+          "type": "string",
+          "enum": [
+            "shared",
+            "isolated"
+          ],
+          "default": "shared",
+          "scope": "application",
+          "description": "Multi-window server coordination mode: 'shared' coordinates one verified server per stateDir; 'isolated' assigns a dedicated state directory per window."
+        },
+        "vs3code.startupTimeoutMs": {
+          "type": "number",
+          "default": 20000,
+          "minimum": 1000,
+          "maximum": 120000,
+          "scope": "application",
+          "description": "Maximum time in milliseconds to wait for managed server readiness."
+        },
+        "vs3code.shutdownTimeoutMs": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 500,
+          "maximum": 30000,
+          "scope": "application",
+          "description": "Maximum time in milliseconds to wait for graceful server shutdown before force-terminating the owned child process."
+        },
+        "vs3code.maxRestarts": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 10,
+          "scope": "application",
+          "description": "Maximum automatic restart attempts after unexpected managed server exits."
+        }
+      }
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode, VS3 Code disables managed server startup, agent execution, and workspace write operations. Only read-only status and diagnostics are available."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "VS3 Code M1 requires a local filesystem workspace."
+    }
+  }
+}
