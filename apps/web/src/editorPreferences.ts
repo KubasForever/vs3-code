@@ -123,6 +123,17 @@ export function useOpenInPreferredEditor(
         ),
       );
     }
+    if (import.meta.env.VS3CODE_WEBVIEW) {
+      const bridge = (
+        window as unknown as {
+          __vs3CodeBridge?: { openFile?: (path: string) => void };
+        }
+      ).__vs3CodeBridge;
+      if (bridge?.openFile) {
+        bridge.openFile(targetPath);
+        return AsyncResult.success("vscode" as EditorId);
+      }
+    }
     const editor = resolveAndPersistPreferredEditor(availableEditors);
     if (!editor) {
       return AsyncResult.failure(

@@ -14,6 +14,8 @@ import {
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import {
+  type CheckpointId,
+  type CheckpointScopeId,
   CommandId,
   MessageId,
   ProjectId,
@@ -27,6 +29,9 @@ import {
   type OrchestrationV2ThreadStreamItem,
   type RunId,
   type ServerConfig,
+  type TerminalAttachStreamEvent,
+  type TerminalSessionSnapshot,
+  type VcsRefreshStatusResponse,
 } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -426,6 +431,150 @@ export class VsCodeClientRuntime {
             threadId,
             reason: "Stopped by user from VS3 Code",
           }),
+    );
+  }
+
+  async rollbackCheckpoint(params: {
+    readonly threadId: ThreadId;
+    readonly scopeId: CheckpointScopeId;
+    readonly checkpointId: CheckpointId;
+    readonly restoreFiles?: boolean;
+  }): Promise<void> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("rollbackCheckpoint");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    await this.#withActiveSession((client) =>
+      client["orchestration.dispatchCommand"]({
+        type: "checkpoint.rollback",
+        commandId: CommandId.make(`cmd-rollback-${NodeCrypto.randomUUID().slice(0, 8)}`),
+        threadId: params.threadId,
+        scopeId: params.scopeId,
+        checkpointId: params.checkpointId,
+        restoreFiles: params.restoreFiles ?? true,
+      }),
+    );
+  }
+
+  async refreshVcsStatus(cwd: string): Promise<VcsRefreshStatusResponse> {
+    this.#trustGuard.assertCanInvokeRpc(WS_METHODS.vcsRefreshStatus);
+    return this.#withActiveSession((client) =>
+      client[WS_METHODS.vcsRefreshStatus]({ cwd, localOnly: true }),
+    );
+  }
+
+  async openTerminal(params: {
+    readonly threadId: string;
+    readonly terminalId: string;
+    readonly cwd: string;
+    readonly worktreePath?: string | null;
+    readonly cols?: number;
+    readonly rows?: number;
+  }): Promise<TerminalSessionSnapshot> {
+    this.#trustGuard.assertCanInvokeRpc(WS_METHODS.terminalOpen);
+    return this.#withActiveSession((client) =>
+      client[WS_METHODS.terminalOpen]({
+        threadId: params.threadId,
+        terminalId: params.terminalId,
+        cwd: params.cwd,
+        ...(params.worktreePath !== undefined ? { worktreePath: params.worktreePath } : {}),
+        ...(params.cols !== undefined ? { cols: params.cols } : {}),
+        ...(params.rows !== undefined ? { rows: params.rows } : {}),
+      }),
+    );
+  }
+
+  attachTerminal(options: {
+    readonly threadId: string;
+    readonly terminalId: string;
+    readonly cwd?: string;
+    readonly worktreePath?: string | null;
+    readonly cols?: number;
+    readonly rows?: number;
+    readonly onEvent: (event: TerminalAttachStreamEvent) => void;
+    readonly onError?: (error: unknown) => void;
+  }): { dispose(): Promise<void> } {
+    this.#trustGuard.assertCanInvokeRpc(WS_METHODS.terminalAttach);
+    const runtime = this.#managedRuntime;
+    const envId = this.#activeEnvironmentId;
+    if (!runtime || !envId) {
+      throw new Error("Cannot attach terminal: ClientRuntime is not connected.");
+    }
+    const fiber = runtime.runFork(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.run(
+          envId,
+          Effect.gen(function* () {
+            const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+            const current = yield* SubscriptionRef.get(supervisor.session);
+            if (Option.isNone(current)) {
+              return yield* Effect.fail(new Error("No active RPC session for terminal attach."));
+            }
+            yield* current.value.ready;
+            yield* current.value.client[WS_METHODS.terminalAttach]({
+              threadId: options.threadId,
+              terminalId: options.terminalId,
+              ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+              ...(options.worktreePath !== undefined ? { worktreePath: options.worktreePath } : {}),
+              ...(options.cols !== undefined ? { cols: options.cols } : {}),
+              ...(options.rows !== undefined ? { rows: options.rows } : {}),
+            }).pipe(
+              Stream.runForEach((event: TerminalAttachStreamEvent) =>
+                Effect.sync(() => options.onEvent(event)),
+              ),
+            );
+          }),
+        );
+      }).pipe(Effect.catchCause((cause) => Effect.sync(() => options.onError?.(cause)))),
+    );
+    return {
+      dispose: async () => {
+        await runtime.runPromise(Fiber.interrupt(fiber).pipe(Effect.ignore));
+      },
+    };
+  }
+
+  async writeTerminal(params: {
+    readonly threadId: string;
+    readonly terminalId: string;
+    readonly data: string;
+  }): Promise<void> {
+    this.#trustGuard.assertCanInvokeRpc(WS_METHODS.terminalWrite);
+    await this.#withActiveSession((client) =>
+      client[WS_METHODS.terminalWrite]({
+        threadId: params.threadId,
+        terminalId: params.terminalId,
+        data: params.data,
+      }),
+    );
+  }
+
+  async resizeTerminal(params: {
+    readonly threadId: string;
+    readonly terminalId: string;
+    readonly cols: number;
+    readonly rows: number;
+  }): Promise<void> {
+    this.#trustGuard.assertCanInvokeRpc(WS_METHODS.terminalResize);
+    await this.#withActiveSession((client) =>
+      client[WS_METHODS.terminalResize]({
+        threadId: params.threadId,
+        terminalId: params.terminalId,
+        cols: params.cols,
+        rows: params.rows,
+      }),
+    );
+  }
+
+  async closeTerminal(params: {
+    readonly threadId: string;
+    readonly terminalId: string;
+  }): Promise<void> {
+    this.#trustGuard.assertCanInvokeRpc(WS_METHODS.terminalClose);
+    await this.#withActiveSession((client) =>
+      client[WS_METHODS.terminalClose]({
+        threadId: params.threadId,
+        terminalId: params.terminalId,
+      }),
     );
   }
 

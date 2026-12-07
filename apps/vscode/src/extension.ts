@@ -12,6 +12,17 @@ import { SecretStorageAdapter } from "./auth/SecretStorageAdapter.ts";
 import { registerVs3Commands } from "./commands/index.ts";
 import { OutputLogger } from "./diagnostics/OutputLogger.ts";
 import { SecretRedactor } from "./diagnostics/Redactor.ts";
+import {
+  CHECKPOINT_URI_SCHEME,
+  CheckpointContentProvider,
+} from "./ide/CheckpointContentProvider.ts";
+import { CheckpointRestoreService } from "./ide/CheckpointRestoreService.ts";
+import { EditorContextService } from "./ide/EditorContextService.ts";
+import { FileNavigationService } from "./ide/FileNavigationService.ts";
+import { GitIntegration, type GitRepositorySummary } from "./ide/GitIntegration.ts";
+import { NativeDiffService } from "./ide/NativeDiffService.ts";
+import { TerminalBridge } from "./ide/TerminalBridge.ts";
+import { WorktreeResolver } from "./ide/WorktreeResolver.ts";
 import { StatusBarController, type ExtensionStatusState } from "./lifecycle/StatusBarController.ts";
 import {
   resolveReplayAgentScriptPath,
@@ -30,7 +41,10 @@ import {
 import type { CheckpointViewModel, ThreadViewModel } from "./state/OrchestrationProjection.ts";
 import { SubscriptionCoordinator } from "./state/SubscriptionCoordinator.ts";
 import { ViewStateStore, type EnvironmentSummary } from "./state/ViewStateStore.ts";
-import { CheckpointsTreeProvider } from "./views/checkpoints/CheckpointsTreeProvider.ts";
+import {
+  CheckpointsTreeProvider,
+  type CheckpointTreeNode,
+} from "./views/checkpoints/CheckpointsTreeProvider.ts";
 import { EnvironmentsTreeProvider } from "./views/environments/EnvironmentsTreeProvider.ts";
 import { AgentPanels } from "./webview/AgentPanel.ts";
 import { ThreadsTreeProvider, type ThreadTreeNode } from "./views/threads/ThreadsTreeProvider.ts";
@@ -57,6 +71,17 @@ export interface Vs3CodeExtensionApi {
   readonly getAssociatedProjectIds: () => ReadonlyArray<ProjectId>;
   readonly refreshCheckpoints: () => Promise<void>;
   readonly flushViewState: () => void;
+  readonly listGitRepositories: () => ReadonlyArray<GitRepositorySummary>;
+  readonly openFile: (path: string, line?: number, column?: number) => Promise<boolean>;
+  readonly restoreCheckpoint: (
+    checkpoint: CheckpointViewModel,
+    skipModalConfirmation?: boolean,
+  ) => Promise<boolean>;
+  readonly openAgentTerminal: (threadId: ThreadId, terminalId?: string) => Promise<vscode.Terminal>;
+  readonly getActiveTerminals: () => ReadonlyArray<{
+    readonly threadId: ThreadId;
+    readonly terminalId: string;
+  }>;
 }
 
 let activeController: { dispose(): Promise<void> } | null = null;
@@ -301,6 +326,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     updateContextKeys();
   });
 
+  const worktrees = new WorktreeResolver(viewStore, workspaceSync, clientRuntime);
+  const fileNavigation = new FileNavigationService(trustGuard, worktrees);
+  const editorContext = new EditorContextService(trustGuard, worktrees);
+  const checkpointContent = new CheckpointContentProvider(trustGuard, viewStore, worktrees);
+  const nativeDiff = new NativeDiffService(trustGuard, viewStore, worktrees);
+  const checkpointRestore = new CheckpointRestoreService(
+    trustGuard,
+    clientRuntime,
+    viewStore,
+    worktrees,
+  );
+  const terminalBridge = new TerminalBridge(trustGuard, clientRuntime, worktrees);
+  const gitIntegration = new GitIntegration(viewStore);
+
   let startForPanel: Promise<RunningServerInfo> | undefined;
   const agentPanels = new AgentPanels({
     context,
@@ -325,6 +364,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
           .then(undefined, () => undefined);
       }
     },
+    openFile: (request) => fileNavigation.openFile(request),
+    openDiff: (request) => nativeDiff.openDiff(request),
+    openTerminal: (request) => terminalBridge.openAgentTerminal(request),
   });
   const openAgent = async (node?: ThreadTreeNode, beside = false) => {
     try {
@@ -362,15 +404,153 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     threadsTreeView,
   });
 
+  const runIdeAction = async (label: string, fn: () => Promise<void>) => {
+    try {
+      await fn();
+    } catch (error) {
+      const message = redactor.redact(error instanceof Error ? error.message : String(error));
+      logger.error(label, message, error);
+      void vscode.window.showErrorMessage(message);
+    }
+  };
+
+  const activeThreadLocation = () => agentPanels.getActiveLocation();
+
   context.subscriptions.push(
     trustSub,
     workspaceSub,
     agentPanels,
+    vscode.workspace.registerTextDocumentContentProvider(CHECKPOINT_URI_SCHEME, checkpointContent),
+    checkpointContent,
+    terminalBridge,
+    gitIntegration,
     vscode.commands.registerCommand("vs3code.openAgent", (node?: ThreadTreeNode) =>
       openAgent(node),
     ),
     vscode.commands.registerCommand("vs3code.openAgentBeside", (node?: ThreadTreeNode) =>
       openAgent(node, true),
+    ),
+    vscode.commands.registerCommand("vs3code.openActiveThread", () =>
+      runIdeAction("openActiveThread", async () => {
+        const loc = activeThreadLocation();
+        await agentPanels.open(loc);
+      }),
+    ),
+    vscode.commands.registerCommand("vs3code.addCurrentFileToContext", () =>
+      runIdeAction("addCurrentFileToContext", async () => {
+        const loc = activeThreadLocation();
+        const item = await editorContext.collectCurrentFile(loc?.environmentId, loc?.threadId);
+        await agentPanels.attachContext([item], false);
+      }),
+    ),
+    vscode.commands.registerCommand("vs3code.addSelectionToContext", () =>
+      runIdeAction("addSelectionToContext", async () => {
+        const loc = activeThreadLocation();
+        const item = await editorContext.collectSelection(loc?.environmentId, loc?.threadId);
+        await agentPanels.attachContext([item], false);
+      }),
+    ),
+    vscode.commands.registerCommand(
+      "vs3code.addSelectedFilesToContext",
+      (uri?: vscode.Uri, uris?: ReadonlyArray<vscode.Uri>) =>
+        runIdeAction("addSelectedFilesToContext", async () => {
+          const targets = uris && uris.length > 0 ? uris : uri ? [uri] : [];
+          const loc = activeThreadLocation();
+          const items = await editorContext.collectUris(targets, loc?.environmentId, loc?.threadId);
+          await agentPanels.attachContext(items, false);
+        }),
+    ),
+    vscode.commands.registerCommand("vs3code.askAgentAboutSelection", () =>
+      runIdeAction("askAgentAboutSelection", async () => {
+        const loc = activeThreadLocation();
+        const item = await editorContext.collectSelection(loc?.environmentId, loc?.threadId);
+        await agentPanels.attachContext([item], true);
+      }),
+    ),
+    vscode.commands.registerCommand("vs3code.compareCheckpointFile", (node?: CheckpointTreeNode) =>
+      runIdeAction("compareCheckpointFile", async () => {
+        if (!node || node.kind !== "checkpoint") {
+          throw new Error("Select a checkpoint from the Checkpoints view.");
+        }
+        await nativeDiff.openCheckpointDiff(node.checkpoint);
+      }),
+    ),
+    vscode.commands.registerCommand(
+      "vs3code.compareCheckpointWithWorkingTree",
+      (node?: CheckpointTreeNode) =>
+        runIdeAction("compareCheckpointWithWorkingTree", async () => {
+          if (!node || node.kind !== "checkpoint") {
+            throw new Error("Select a checkpoint from the Checkpoints view.");
+          }
+          const targetPath = node.checkpoint.files[0]?.path;
+          if (!targetPath) {
+            throw new Error("This checkpoint has no changed files to compare.");
+          }
+          await nativeDiff.openDiff({
+            environmentId: node.checkpoint.environmentId,
+            threadId: node.checkpoint.threadId,
+            checkpointId: node.checkpoint.id,
+            relativePath: targetPath,
+            mode: "checkpoint-to-working-tree",
+          });
+        }),
+    ),
+    vscode.commands.registerCommand("vs3code.restoreCheckpoint", (node?: CheckpointTreeNode) =>
+      runIdeAction("restoreCheckpoint", async () => {
+        if (!node || node.kind !== "checkpoint") {
+          throw new Error("Select a checkpoint from the Checkpoints view.");
+        }
+        await checkpointRestore.restoreWithConfirmation(node.checkpoint);
+      }),
+    ),
+    vscode.commands.registerCommand("vs3code.openAgentTerminal", (node?: ThreadTreeNode) =>
+      runIdeAction("openAgentTerminal", async () => {
+        const envId = clientRuntime.activeEnvironmentId;
+        const threadId =
+          node?.kind === "thread" ? node.thread.id : activeThreadLocation()?.threadId;
+        if (!envId || !threadId) {
+          throw new Error("Select or open a thread before opening its agent terminal.");
+        }
+        await terminalBridge.openAgentTerminal({ environmentId: envId, threadId });
+      }),
+    ),
+    vscode.commands.registerCommand("vs3code.terminateAgentTerminal", () =>
+      runIdeAction("terminateAgentTerminal", async () => {
+        const active = terminalBridge.getActiveTerminals();
+        const target = active[0];
+        if (!target) {
+          throw new Error("No active VS3 Code agent terminal session is open.");
+        }
+        await terminalBridge.terminateAgentTerminal(target.threadId, target.terminalId);
+      }),
+    ),
+    vscode.commands.registerCommand("vs3code.openWorktreeWindow", (node?: ThreadTreeNode) =>
+      runIdeAction("openWorktreeWindow", async () => {
+        if (!node || node.kind !== "thread") {
+          throw new Error("Select a thread to open its worktree.");
+        }
+        const resolved = worktrees.resolveThreadWorkspace(
+          node.thread.environmentId,
+          node.thread.id,
+        );
+        if (!resolved || !resolved.isWorktree || !resolved.worktreePath) {
+          throw new Error(
+            "This thread is using the primary repository rather than a separate worktree.",
+          );
+        }
+        const confirm = await vscode.window.showInformationMessage(
+          `Open worktree "${resolved.worktreePath}" in a new VS Code window?`,
+          { modal: true },
+          "Open Window",
+        );
+        if (confirm === "Open Window") {
+          await vscode.commands.executeCommand(
+            "vscode.openFolder",
+            vscode.Uri.file(resolved.worktreePath),
+            { forceNewWindow: true },
+          );
+        }
+      }),
     ),
     environmentsTreeView,
     threadsTreeView,
@@ -457,6 +637,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
       }
     },
     flushViewState: () => viewStore.flushNow(),
+    listGitRepositories: () => gitIntegration.listRepositories(),
+    openFile: async (path, line, column) => {
+      const loc = activeThreadLocation();
+      const editor = await fileNavigation.openFile({
+        path,
+        ...(loc ? { environmentId: loc.environmentId, threadId: loc.threadId } : {}),
+        ...(line !== undefined ? { line } : {}),
+        ...(column !== undefined ? { column } : {}),
+      });
+      return editor !== null;
+    },
+    restoreCheckpoint: (checkpoint, skipModalConfirmation = false) =>
+      checkpointRestore.restoreWithConfirmation(checkpoint, skipModalConfirmation),
+    openAgentTerminal: (threadId, terminalId) => {
+      const envId = clientRuntime.activeEnvironmentId;
+      if (!envId) throw new Error("ClientRuntime is not connected.");
+      return terminalBridge.openAgentTerminal({
+        environmentId: envId,
+        threadId,
+        ...(terminalId ? { terminalId } : {}),
+      });
+    },
+    getActiveTerminals: () => terminalBridge.getActiveTerminals(),
   };
 }
 

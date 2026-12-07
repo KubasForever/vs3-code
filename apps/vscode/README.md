@@ -82,4 +82,11 @@ VS3CODE_E2E_MODE=restricted vp exec node test/extension-host/workbench.mjs
 
 Set `VS3CODE_VSCODE_EXECUTABLE` to an alternate local VS Code executable. Set `VS3CODE_EVIDENCE_DIR` to retain screenshots in a specific directory. The trusted fixture disables the two upstream default providers and verifies the visible Replay model before sending. The Restricted Mode fixture leaves Workspace Trust enabled.
 
-The M3 preview scopes server conversations to registered projects of the current local workspace. Provider sign-in and configuration, worktree execution, server assets, file/editor actions and terminal or checkpoint mutation depend on capabilities outside the preview. The [M3 report](../../docs/vs3-code/M3_IMPLEMENTATION_REPORT.md) lists the evidence and readiness gates.
+The M3 preview scopes server conversations to registered projects of the current local workspace. M4 adds deep native IDE integration:
+
+- **File Navigation:** Upstream file links and changed-file actions route to `FileNavigationService` (`WorkspacePathGuard` + `WorktreeResolver`) to open files and line/column ranges in VS Code.
+- **Editor Context:** `Add Current File to Context`, `Add Selection to Context`, `Add Selected Files to Context`, and `Ask Agent About Selection` attach bounded context to the upstream composer without auto-sending.
+- **Native Diff & Checkpoints:** `Compare Checkpoint Changes`, `Compare Checkpoint with Working Tree` (`vs3-checkpoint:` read-only provider + `vscode.diff`), and `Restore Checkpoint...` (modal preview + precondition checks + authoritative `checkpoint.rollback`).
+- **Terminal & Git/Worktrees:** `Open Agent Terminal` (`vscode.Pseudoterminal` over `terminalOpen`/`terminalAttach`), `Terminate Agent Terminal`, passive `vscode.git` status refresh, and `Open Thread Worktree in New Window`.
+
+See [M4 Implementation Report](../../docs/vs3-code/M4_IMPLEMENTATION_REPORT.md) and [M4 Test Evidence](../../docs/vs3-code/M4_TEST_EVIDENCE.md).

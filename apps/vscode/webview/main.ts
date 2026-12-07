@@ -1,5 +1,22 @@
-import type { AuthSessionState, ExecutionEnvironmentDescriptor } from "@t3tools/contracts";
+import type {
+  AuthSessionState,
+  ExecutionEnvironmentDescriptor,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { PanelMessage } from "../src/webview/protocol.ts";
+
+interface AttachedContextItem {
+  readonly kind: "file" | "selection";
+  readonly path: string;
+  readonly relativePath: string;
+  readonly environmentId?: ExecutionEnvironmentDescriptor["environmentId"];
+  readonly threadId?: ThreadId;
+  readonly startLine?: number;
+  readonly endLine?: number;
+  readonly text?: string;
+  readonly isDirty?: boolean;
+  readonly documentVersion?: number;
+}
 
 declare function acquireVsCodeApi(): {
   postMessage(message: PanelMessage): void;
@@ -157,6 +174,118 @@ window.fetch = async (input, init) => {
 window.WebSocket = PanelSocket as unknown as typeof WebSocket;
 
 const { router, startup } = await import("../../web/src/main.tsx");
+const { useComposerDraftStore } = await import("../../web/src/composerDraftStore.ts");
+const { formatReviewCommentFence } = await import("../../web/src/reviewCommentContext.ts");
+
+function currentThreadTarget() {
+  const path = location.hash.slice(1);
+  const [, environmentId, threadId] = path.split("/");
+  if (environmentId && threadId) {
+    return {
+      environmentId: decodeURIComponent(
+        environmentId,
+      ) as ExecutionEnvironmentDescriptor["environmentId"],
+      threadId: decodeURIComponent(threadId) as ThreadId,
+    };
+  }
+  return null;
+}
+
+(
+  window as unknown as {
+    __vs3CodeBridge?: {
+      openFile: (path: string, line?: number, column?: number) => void;
+      openDiff: (
+        threadId: ThreadId,
+        checkpointId: string,
+        path: string,
+        mode?: "checkpoint-change" | "checkpoint-to-working-tree",
+      ) => void;
+      openTerminal: (threadId: ThreadId, terminalId?: string) => void;
+    };
+  }
+).__vs3CodeBridge = {
+  openFile(path, line, column) {
+    const target = currentThreadTarget();
+    postToHost({
+      type: "openFile",
+      path,
+      ...(target ? { threadId: target.threadId } : {}),
+      ...(line !== undefined ? { line } : {}),
+      ...(column !== undefined ? { column } : {}),
+    });
+  },
+  openDiff(threadId, checkpointId, path, mode) {
+    postToHost({
+      type: "openDiff",
+      threadId,
+      checkpointId: checkpointId as Extract<PanelMessage, { type: "openDiff" }>["checkpointId"],
+      path,
+      ...(mode ? { mode } : {}),
+    });
+  },
+  openTerminal(threadId, terminalId) {
+    postToHost({
+      type: "openTerminal",
+      threadId,
+      ...(terminalId ? { terminalId } : {}),
+    });
+  },
+};
+
+window.addEventListener("message", (event: MessageEvent) => {
+  if (!event.isTrusted || event.origin !== location.origin) return;
+  const message = event.data as
+    | {
+        readonly type?: string;
+        readonly items?: ReadonlyArray<AttachedContextItem>;
+        readonly focusComposer?: boolean;
+      }
+    | undefined;
+  if (!message || message.type !== "attachContext" || !Array.isArray(message.items)) return;
+  const target = currentThreadTarget();
+  const threadRef = target ?? {
+    environmentId: bootstrap.descriptor.environmentId,
+    threadId: (message.items[0]?.threadId ?? "draft") as ThreadId,
+  };
+  const store = useComposerDraftStore.getState();
+  for (const item of message.items) {
+    const id = `vscode-${item.kind}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const dirtyTag = item.isDirty ? ` (unsaved v${item.documentVersion ?? 0})` : "";
+    if (item.kind === "selection" && item.text !== undefined) {
+      const startLine = item.startLine ?? 1;
+      const endLine = item.endLine ?? startLine;
+      store.addReviewComment(threadRef, {
+        id,
+        sectionId: "vscode-selection",
+        sectionTitle: `${item.relativePath}${dirtyTag}`,
+        filePath: item.relativePath,
+        startIndex: startLine,
+        endIndex: endLine,
+        rangeLabel: `L${startLine}-L${endLine}`,
+        text: item.text,
+        diff: formatReviewCommentFence("", item.text),
+      });
+    } else {
+      store.addReviewComment(threadRef, {
+        id,
+        sectionId: "vscode-file",
+        sectionTitle: `${item.relativePath}${dirtyTag}`,
+        filePath: item.relativePath,
+        startIndex: 1,
+        endIndex: 1,
+        rangeLabel: item.isDirty ? "unsaved buffer" : "file",
+        text: `Context file: ${item.relativePath}${dirtyTag}`,
+        diff: `@${item.relativePath}`,
+      });
+    }
+  }
+  if (message.focusComposer) {
+    const editor = document.querySelector<HTMLElement>('[contenteditable="true"]');
+    editor?.focus();
+  }
+});
+
 router.subscribe("onResolved", reportRoute);
 await startup;
 reportRoute();

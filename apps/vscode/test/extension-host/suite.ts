@@ -31,6 +31,17 @@ const EXPECTED_COMMANDS = [
   "vs3code.openThreadDetails",
   "vs3code.refreshCheckpoints",
   "vs3code.openCheckpointDetails",
+  "vs3code.openActiveThread",
+  "vs3code.addCurrentFileToContext",
+  "vs3code.addSelectionToContext",
+  "vs3code.addSelectedFilesToContext",
+  "vs3code.askAgentAboutSelection",
+  "vs3code.compareCheckpointFile",
+  "vs3code.compareCheckpointWithWorkingTree",
+  "vs3code.restoreCheckpoint",
+  "vs3code.openAgentTerminal",
+  "vs3code.terminateAgentTerminal",
+  "vs3code.openWorktreeWindow",
 ] as const;
 
 function isPidAlive(pid: number): boolean {
@@ -292,6 +303,44 @@ export async function run(): Promise<void> {
   NodeAssert.equal(persistedAfterReconnect.thread.id, proof.threadId);
   NodeAssert.equal(persistedAfterReconnect.messages.length, proof.messageCount);
 
+  // M4: Native file navigation & traversal guard + managed terminal lifecycle
+  const workspaceFolderPath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  let m4FileNavVerified = false;
+  let m4TerminalVerified = false;
+  if (workspaceFolderPath) {
+    const demoFile = NodePath.join(workspaceFolderPath, "src", "m4-demo.ts");
+    NodeFS.mkdirSync(NodePath.dirname(demoFile), { recursive: true });
+    NodeFS.writeFileSync(demoFile, 'export const greeting = "hello vs3";\n');
+    m4FileNavVerified = await api.openFile("src/m4-demo.ts", 1, 8);
+    NodeAssert.equal(
+      m4FileNavVerified,
+      true,
+      "Expected M4 native file navigation to open src/m4-demo.ts",
+    );
+    await NodeAssert.rejects(
+      () => api.openFile("../../etc/passwd"),
+      /outside the authorized workspace/i,
+      "Expected path traversal outside workspace to be rejected",
+    );
+  }
+  await waitUntil(
+    () => api.getThreadsViewItems().some((entry) => entry.id === proof.threadId),
+    5_000,
+    "reconnected thread in ViewStateStore",
+  );
+  const agentTerm = await api.openAgentTerminal(proof.threadId, "m4-e2e-term");
+  NodeAssert.ok(
+    api.getActiveTerminals().some((entry) => entry.terminalId === "m4-e2e-term"),
+    "Expected managed agent terminal to be tracked",
+  );
+  agentTerm.dispose();
+  await waitUntil(
+    () => api.getActiveTerminals().length === 0,
+    5_000,
+    "managed terminal view disposal cleanup",
+  );
+  m4TerminalVerified = true;
+
   const webviewDone = process.env.VS3CODE_E2E_WEBVIEW_DONE;
   if (webviewDone) {
     await vscode.commands.executeCommand("vs3code.openAgent", {
@@ -305,6 +354,17 @@ export async function run(): Promise<void> {
     if (reload) {
       await waitForWorkbench(reload);
       await vscode.commands.executeCommand("workbench.action.webview.reloadWebviewAction");
+    }
+    const contextMarker = process.env.VS3CODE_E2E_M4_CONTEXT;
+    if (contextMarker && workspaceFolderPath) {
+      await waitForWorkbench(contextMarker);
+      const demoUri = vscode.Uri.file(NodePath.join(workspaceFolderPath, "src", "m4-demo.ts"));
+      const doc = await vscode.workspace.openTextDocument(demoUri);
+      const editor = await vscode.window.showTextDocument(doc, {
+        viewColumn: vscode.ViewColumn.One,
+      });
+      editor.selection = new vscode.Selection(0, 0, 0, 23);
+      await vscode.commands.executeCommand("vs3code.addSelectionToContext");
     }
     const pinnedMarker = process.env.VS3CODE_E2E_WEBVIEW_PINNED;
     if (pinnedMarker) {
@@ -348,8 +408,11 @@ export async function run(): Promise<void> {
       resultsFile,
       JSON.stringify(
         {
-          mode: webviewDone ? "trusted-m3-workbench" : "trusted-m2",
+          mode: webviewDone ? "trusted-m4-workbench" : "trusted-m2",
           passed: true,
+          m4FileNavVerified,
+          m4TerminalVerified,
+          gitRepositoryCount: api.listGitRepositories().length,
           vscodeVersion: vscode.version,
           extensionHostNodeVersion: process.versions.node,
           registeredCommandCount: EXPECTED_COMMANDS.length,

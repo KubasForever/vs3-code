@@ -236,6 +236,65 @@
         "command": "vs3code.openCheckpointDetails",
         "title": "Open Checkpoint Details (Read-Only)",
         "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.openActiveThread",
+        "title": "Open Active Thread",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.addCurrentFileToContext",
+        "title": "Add Current File to Context",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.addSelectionToContext",
+        "title": "Add Selection to Context",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.addSelectedFilesToContext",
+        "title": "Add Selected Files to Context",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.askAgentAboutSelection",
+        "title": "Ask Agent About Selection",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.compareCheckpointFile",
+        "title": "Compare Checkpoint Changes",
+        "category": "VS3 Code",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "vs3code.compareCheckpointWithWorkingTree",
+        "title": "Compare Checkpoint with Working Tree",
+        "category": "VS3 Code",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "vs3code.restoreCheckpoint",
+        "title": "Restore Checkpoint...",
+        "category": "VS3 Code",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "vs3code.openAgentTerminal",
+        "title": "Open Agent Terminal",
+        "category": "VS3 Code",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "vs3code.terminateAgentTerminal",
+        "title": "Terminate Agent Terminal",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.openWorktreeWindow",
+        "title": "Open Thread Worktree in New Window",
+        "category": "VS3 Code"
       }
     ],
     "menus": {
@@ -326,6 +385,55 @@
           "command": "vs3code.openCheckpointDetails",
           "when": "view == vs3code.checkpoints && viewItem == vs3code.checkpoint",
           "group": "0_open"
+        },
+        {
+          "command": "vs3code.compareCheckpointFile",
+          "when": "view == vs3code.checkpoints && viewItem == vs3code.checkpoint && !vs3code.restricted",
+          "group": "inline@1"
+        },
+        {
+          "command": "vs3code.compareCheckpointWithWorkingTree",
+          "when": "view == vs3code.checkpoints && viewItem == vs3code.checkpoint && !vs3code.restricted",
+          "group": "1_diff"
+        },
+        {
+          "command": "vs3code.restoreCheckpoint",
+          "when": "view == vs3code.checkpoints && viewItem == vs3code.checkpoint && !vs3code.restricted",
+          "group": "2_restore"
+        },
+        {
+          "command": "vs3code.openAgentTerminal",
+          "when": "view == vs3code.threads && viewItem =~ /^vs3code[.]thread[.]/ && !vs3code.restricted",
+          "group": "2_ide"
+        },
+        {
+          "command": "vs3code.openWorktreeWindow",
+          "when": "view == vs3code.threads && viewItem =~ /^vs3code[.]thread[.]/ && !vs3code.restricted",
+          "group": "2_ide"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "vs3code.addCurrentFileToContext",
+          "when": "editorTextFocus && !vs3code.restricted",
+          "group": "9_vs3code@1"
+        },
+        {
+          "command": "vs3code.addSelectionToContext",
+          "when": "editorHasSelection && !vs3code.restricted",
+          "group": "9_vs3code@2"
+        },
+        {
+          "command": "vs3code.askAgentAboutSelection",
+          "when": "editorHasSelection && !vs3code.restricted",
+          "group": "9_vs3code@3"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "vs3code.addSelectedFilesToContext",
+          "when": "!vs3code.restricted",
+          "group": "9_vs3code@1"
         }
       ]
     },

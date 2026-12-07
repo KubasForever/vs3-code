@@ -1,6 +1,6 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
-import type { AuthSessionState, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { AuthSessionState, CheckpointId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -35,6 +35,25 @@ interface PanelDependencies {
   readonly redactor: SecretRedactor;
   ensureConnected(): Promise<void>;
   selectThread(location: ThreadLocation): void;
+  openFile?(request: {
+    readonly path: string;
+    readonly environmentId: EnvironmentId;
+    readonly threadId?: ThreadId;
+    readonly line?: number;
+    readonly column?: number;
+  }): Promise<unknown>;
+  openDiff?(request: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly checkpointId: CheckpointId;
+    readonly relativePath: string;
+    readonly mode: "checkpoint-change" | "checkpoint-to-working-tree";
+  }): Promise<void>;
+  openTerminal?(request: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly terminalId?: string;
+  }): Promise<unknown>;
 }
 
 function threadRoute({ environmentId, threadId }: ThreadLocation): string {
@@ -45,7 +64,14 @@ export class AgentPanels implements vscode.Disposable {
   readonly #deps: PanelDependencies;
   readonly #dispose = new Set<vscode.Disposable>();
   readonly #threads = new Map<string, vscode.WebviewPanel>();
-  #main: { readonly panel: vscode.WebviewPanel; navigate(route: string): void } | undefined;
+  #main:
+    | {
+        readonly panel: vscode.WebviewPanel;
+        navigate(route: string): void;
+        attachContext(items: ReadonlyArray<unknown>, focusComposer?: boolean): void;
+        getRoute(): string;
+      }
+    | undefined;
 
   constructor(deps: PanelDependencies) {
     this.#deps = deps;
@@ -114,6 +140,22 @@ export class AgentPanels implements vscode.Disposable {
       { retainContextWhenHidden: true },
     );
     this.#mount(panel, route, beside ? location : undefined);
+  }
+
+  getActiveLocation(): ThreadLocation | undefined {
+    const activeRoute = this.#main?.getRoute();
+    if (!activeRoute) return undefined;
+    return this.#restoredThread({ route: activeRoute, pinned: true });
+  }
+
+  async attachContext(items: ReadonlyArray<unknown>, focusComposer = false): Promise<void> {
+    this.#deps.trust.assertCanStartManagedServer();
+    if (!this.#main) {
+      await this.open();
+    } else {
+      this.#main.panel.reveal(undefined, !focusComposer);
+    }
+    this.#main?.attachContext(items, focusComposer);
   }
 
   #restoredThread(state: unknown): ThreadLocation | undefined {
@@ -321,6 +363,81 @@ export class AgentPanels implements vscode.Disposable {
           if (url) await vscode.env.openExternal(vscode.Uri.parse(url.href));
           return;
         }
+        case "openFile": {
+          if (!initializedEnvironment || initializedEnvironment !== runtime.activeEnvironmentId)
+            return;
+          const targetThreadId = pinned?.threadId ?? message.threadId;
+          if (pinned && targetThreadId !== pinned.threadId) return;
+          if (
+            targetThreadId &&
+            !this.#threadAllowed({
+              environmentId: initializedEnvironment,
+              threadId: targetThreadId,
+            })
+          ) {
+            return;
+          }
+          await this.#deps
+            .openFile?.({
+              path: message.path,
+              environmentId: initializedEnvironment,
+              ...(targetThreadId ? { threadId: targetThreadId } : {}),
+              ...(message.line !== undefined ? { line: message.line } : {}),
+              ...(message.column !== undefined ? { column: message.column } : {}),
+            })
+            .catch((error: unknown) => {
+              logger.warn("AgentPanel", `openFile rejected: ${redactor.redactUnknown(error)}`);
+            });
+          return;
+        }
+        case "openDiff": {
+          if (!initializedEnvironment || initializedEnvironment !== runtime.activeEnvironmentId)
+            return;
+          if (pinned && message.threadId !== pinned.threadId) return;
+          if (
+            !this.#threadAllowed({
+              environmentId: initializedEnvironment,
+              threadId: message.threadId,
+            })
+          ) {
+            return;
+          }
+          await this.#deps
+            .openDiff?.({
+              environmentId: initializedEnvironment,
+              threadId: message.threadId,
+              checkpointId: message.checkpointId,
+              relativePath: message.path,
+              mode: message.mode ?? "checkpoint-change",
+            })
+            .catch((error: unknown) => {
+              logger.warn("AgentPanel", `openDiff rejected: ${redactor.redactUnknown(error)}`);
+            });
+          return;
+        }
+        case "openTerminal": {
+          if (!initializedEnvironment || initializedEnvironment !== runtime.activeEnvironmentId)
+            return;
+          if (pinned && message.threadId !== pinned.threadId) return;
+          if (
+            !this.#threadAllowed({
+              environmentId: initializedEnvironment,
+              threadId: message.threadId,
+            })
+          ) {
+            return;
+          }
+          await this.#deps
+            .openTerminal?.({
+              environmentId: initializedEnvironment,
+              threadId: message.threadId,
+              ...(message.terminalId ? { terminalId: message.terminalId } : {}),
+            })
+            .catch((error: unknown) => {
+              logger.warn("AgentPanel", `openTerminal rejected: ${redactor.redactUnknown(error)}`);
+            });
+          return;
+        }
       }
     });
     const stop = panel.onDidDispose(() => {
@@ -337,7 +454,16 @@ export class AgentPanels implements vscode.Disposable {
       else if (this.#main?.panel === panel) this.#main = undefined;
     });
     if (pinned) this.#threads.set(threadRoute(pinned), panel);
-    else this.#main = { panel, navigate };
+    else {
+      this.#main = {
+        panel,
+        navigate,
+        attachContext: (items, focusComposer = false) => {
+          send({ type: "attachContext", items, focusComposer });
+        },
+        getRoute: () => route,
+      };
+    }
     this.#dispose.add(panel);
     void panelHtml(panel.webview, assets)
       .then((html) => {

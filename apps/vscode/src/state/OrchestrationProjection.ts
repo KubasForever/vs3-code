@@ -1,5 +1,6 @@
 import type {
   CheckpointId,
+  CheckpointScopeId,
   EnvironmentId,
   OrchestrationV2Checkpoint,
   OrchestrationV2CheckpointScope,
@@ -31,11 +32,13 @@ export interface ThreadViewModel {
   readonly archived: boolean;
   readonly updatedAt: string;
   readonly branch: string | null;
+  readonly worktreePath: string | null;
   readonly hasPendingApproval: boolean;
 }
 
 export interface CheckpointViewModel {
   readonly id: CheckpointId;
+  readonly scopeId: CheckpointScopeId;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly threadTitle: string;
@@ -105,6 +108,7 @@ export function toThreadViewModel(
     archived,
     updatedAt: String(thread.updatedAt),
     branch: thread.branch ? String(thread.branch) : null,
+    worktreePath: thread.worktreePath ? String(thread.worktreePath) : null,
     hasPendingApproval: thread.pendingRuntimeRequest !== null,
   };
 }
@@ -135,6 +139,7 @@ export function toCheckpointViewModels(params: {
 
     return {
       id: cp.id,
+      scopeId: cp.scopeId,
       environmentId: params.environmentId,
       threadId: params.threadId,
       threadTitle: params.threadTitle,

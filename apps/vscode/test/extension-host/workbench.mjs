@@ -20,6 +20,7 @@ const profile = NodePath.join(temporary, "profile");
 const state = NodePath.join(temporary, "state");
 const done = NodePath.join(temporary, "workbench.done");
 const reload = NodePath.join(temporary, "workbench.reload");
+const m4ContextMarker = NodePath.join(temporary, "workbench.m4context");
 const pinnedMarker = NodePath.join(temporary, "workbench.pinned");
 const results = NodePath.join(temporary, "results.json");
 const evidence = NodePath.resolve(process.env.VS3CODE_EVIDENCE_DIR || temporary);
@@ -99,7 +100,12 @@ const child = NodeChildProcess.spawn(
       VS3CODE_E2E_RESULTS_FILE: results,
       VS3CODE_E2E_WEBVIEW_DONE: done,
       VS3CODE_E2E_WEBVIEW_RELOAD: reload,
-      ...(process.env.VS3CODE_E2E_FULL === "1" ? { VS3CODE_E2E_WEBVIEW_PINNED: pinnedMarker } : {}),
+      ...(process.env.VS3CODE_E2E_FULL === "1"
+        ? {
+            VS3CODE_E2E_M4_CONTEXT: m4ContextMarker,
+            VS3CODE_E2E_WEBVIEW_PINNED: pinnedMarker,
+          }
+        : {}),
       VS3CODE_NODE_PATH: process.execPath,
       VS3CODE_STATE_DIR: state,
       VS3CODE_SERVER_ENTRY_PATH: NodePath.join(root, "apps/server/dist/bin.mjs"),
@@ -364,6 +370,17 @@ try {
       if (xssGlobal !== null) {
         throw new Error(`XSS payload executed in webview: ${String(xssGlobal)}`);
       }
+
+      // M4 Scenario A: Native Editor Selection -> Composer Context Attachment (never auto-sent)
+      await NodeFSP.writeFile(m4ContextMarker, "context");
+      await panel
+        .getByText(/m4-demo\.ts/, { exact: false })
+        .first()
+        .waitFor({ timeout: 20_000 });
+      await page.screenshot({
+        path: NodePath.join(evidence, "m4-editor-context.png"),
+        animations: "disabled",
+      });
 
       // Scenario B: Pinned beside panel
       await NodeFSP.writeFile(pinnedMarker, "pinned");

@@ -1,7 +1,8 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { CheckpointId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 const SocketId = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000_000 }));
+const PositivePosition = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 }));
 const RpcId = Schema.Union([Schema.Finite, Schema.String.check(Schema.isMaxLength(64))]);
 
 export const PanelMessage = Schema.Union([
@@ -21,6 +22,25 @@ export const PanelMessage = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("externalLink"),
     url: Schema.String.check(Schema.isMaxLength(4096)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("openFile"),
+    path: Schema.String.check(Schema.isMaxLength(4096)),
+    threadId: Schema.optionalKey(ThreadId),
+    line: Schema.optionalKey(PositivePosition),
+    column: Schema.optionalKey(PositivePosition),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("openDiff"),
+    threadId: ThreadId,
+    checkpointId: CheckpointId,
+    path: Schema.String.check(Schema.isMaxLength(4096)),
+    mode: Schema.optionalKey(Schema.Literals(["checkpoint-change", "checkpoint-to-working-tree"])),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("openTerminal"),
+    threadId: ThreadId,
+    terminalId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
   }),
 ]);
 export type PanelMessage = typeof PanelMessage.Type;
