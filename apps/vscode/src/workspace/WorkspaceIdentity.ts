@@ -1,7 +1,56 @@
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import type { WorkspaceFolderSnapshot } from "../security/TrustGuard.ts";
+
+export interface HostWorkspaceIdentity {
+  readonly id: string;
+  readonly remoteName: string | null;
+  readonly authority: string | null;
+  readonly platform: string;
+  readonly arch: string;
+  readonly hostname: string;
+  readonly canonicalPath: string;
+}
+
+export function buildHostWorkspaceIdentity(input: {
+  readonly canonicalPath: string;
+  readonly remoteName?: string | undefined;
+  readonly authority?: string | undefined;
+  readonly platform?: string | undefined;
+  readonly arch?: string | undefined;
+  readonly hostname?: string | undefined;
+}): HostWorkspaceIdentity {
+  const remoteName = input.remoteName?.trim() || null;
+  const authority = input.authority?.trim() || null;
+  const platform = input.platform ?? "local";
+  const arch = input.arch ?? "unknown";
+  const hostname = input.hostname ?? NodeOS.hostname();
+  const id = NodeCrypto.createHash("sha256")
+    .update(
+      JSON.stringify({
+        remoteName,
+        authority,
+        platform,
+        arch,
+        hostname: remoteName ? (authority ?? hostname) : "local",
+        canonicalPath: input.canonicalPath,
+      }),
+    )
+    .digest("hex")
+    .slice(0, 24);
+  return {
+    id,
+    remoteName,
+    authority,
+    platform,
+    arch,
+    hostname,
+    canonicalPath: input.canonicalPath,
+  };
+}
 
 export interface CanonicalWorkspaceFolder {
   readonly name: string;

@@ -1,0 +1,8 @@
+# Provider Compatibility Matrix
+
+| Provider / Adapter                                                | UI Availability                 | Executable Discovery             | Protocol Compatibility | Replay-Tested                                                  | Live Provider Verified                               |
+| ----------------------------------------------------------------- | ------------------------------- | -------------------------------- | ---------------------- | -------------------------------------------------------------- | ---------------------------------------------------- |
+| `devReplay` (`acpRegistry`)                                       | Visible in picker               | Bundled `dev-replay-agent.ts`    | Full ACP v2            | **YES** (`multi-turn`, `approval`, `bench-stream`, `showcase`) | N/A (deterministic fixture)                          |
+| Codex (`codex`)                                                   | Visible when enabled            | Upstream adapter (`apps/server`) | Upstream `WsRpcGroup`  | Protocol-compatible via upstream                               | **NO** (untested; disabled in E2E to protect quotas) |
+| Claude Code (`claudeAgent`)                                       | Visible when enabled            | Upstream adapter (`apps/server`) | Upstream `WsRpcGroup`  | Protocol-compatible via upstream                               | **NO** (untested; disabled in E2E to protect quotas) |
+| Other upstream providers (Cursor, Grok, OpenCode, Kiro, Pi, etc.) | Upstream `ServerConfig` catalog | Upstream server adapters         | Upstream `WsRpcGroup`  | Upstream server suites                                         | **NO** (not run in VS3 Code E2E)                     |

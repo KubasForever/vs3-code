@@ -8,6 +8,7 @@ export interface WorkspaceFolderSnapshot {
 
 export interface WorkspaceTrustProvider {
   readonly isTrusted: boolean;
+  readonly remoteName?: string | undefined;
   readonly workspaceFolders: ReadonlyArray<WorkspaceFolderSnapshot>;
   onDidGrantWorkspaceTrust(listener: () => void): { dispose(): void };
 }
@@ -15,6 +16,12 @@ export interface WorkspaceTrustProvider {
 export type WorkspaceClassification =
   | {
       readonly kind: "trusted-local";
+      readonly roots: ReadonlyArray<string>;
+      readonly multiRoot: boolean;
+    }
+  | {
+      readonly kind: "trusted-remote";
+      readonly remoteName: string;
       readonly roots: ReadonlyArray<string>;
       readonly multiRoot: boolean;
     }
@@ -80,6 +87,15 @@ export class TrustGuard {
     );
     if (unsupportedSchemes.length > 0) {
       return { kind: "unsupported-virtual", unsupportedSchemes };
+    }
+    const remoteName = this.#provider.remoteName?.trim();
+    if (remoteName) {
+      return {
+        kind: "trusted-remote",
+        remoteName,
+        roots: folders.map((f) => f.fsPath),
+        multiRoot: folders.length > 1,
+      };
     }
     return {
       kind: "trusted-local",

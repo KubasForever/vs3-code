@@ -106,6 +106,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     get isTrusted() {
       return vscode.workspace.isTrusted;
     },
+    get remoteName() {
+      return vscode.env.remoteName;
+    },
     get workspaceFolders() {
       return readWorkspaceFolders();
     },
@@ -309,7 +312,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
   const trustSub = trustGuard.onDidChangeTrust((next) => {
     logger.info("TrustGuard", `Workspace trust changed: ${next.kind}`);
     updateContextKeys();
-    if (next.kind === "trusted-local" && statusBar.state === "Restricted") {
+    if (
+      (next.kind === "trusted-local" || next.kind === "trusted-remote") &&
+      statusBar.state === "Restricted"
+    ) {
       statusBar.setState("Stopped", "Workspace trust granted.");
       const autoStart = vscode.workspace
         .getConfiguration("vs3code")
@@ -578,7 +584,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
   };
 
   const autoStart = vscode.workspace.getConfiguration("vs3code").get<boolean>("autoStart", false);
-  if (autoStart && classification.kind === "trusted-local") {
+  if (
+    autoStart &&
+    (classification.kind === "trusted-local" || classification.kind === "trusted-remote")
+  ) {
     void startAll().catch((err) => logger.error("Extension", "Auto-start failed", err));
   }
 

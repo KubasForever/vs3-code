@@ -505,6 +505,9 @@
     "onStartupFinished",
     "onWebviewPanel:vs3code.agent"
   ],
+  "extensionKind": [
+    "workspace"
+  ],
   "engines": {
     "vscode": "^1.96.0"
   },

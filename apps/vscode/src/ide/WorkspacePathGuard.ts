@@ -34,7 +34,7 @@ export function parseFileReference(input: string): ParsedFileReference | null {
   let endLine: number | undefined;
   let endColumn: number | undefined;
 
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(candidate)) {
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(candidate) && !/^[a-zA-Z]:[\\/]/.test(candidate)) {
     if (!candidate.toLowerCase().startsWith("file://")) {
       return null;
     }
@@ -115,8 +115,14 @@ function canonicalizeWithinRoot(
   }
 }
 
-export function isWithinRoot(candidatePath: string, rootPath: string): boolean {
-  const relative = NodePath.relative(rootPath, candidatePath);
+export function isWithinRoot(
+  candidatePath: string,
+  rootPath: string,
+  caseInsensitive = /^[a-zA-Z]:[\\/]|^\\\\/.test(rootPath),
+): boolean {
+  const normalizedCandidate = caseInsensitive ? candidatePath.toLowerCase() : candidatePath;
+  const normalizedRoot = caseInsensitive ? rootPath.toLowerCase() : rootPath;
+  const relative = NodePath.relative(normalizedRoot, normalizedCandidate);
   return relative === "" || (!relative.startsWith("..") && !NodePath.isAbsolute(relative));
 }
 

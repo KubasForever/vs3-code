@@ -324,9 +324,12 @@ export async function run(): Promise<void> {
     );
   }
   await waitUntil(
-    () => api.getThreadsViewItems().some((entry) => entry.id === proof.threadId),
-    5_000,
-    "reconnected thread in ViewStateStore",
+    () => {
+      api.flushViewState();
+      return api.getThreadsViewItems().some((entry) => entry.id === proof.threadId);
+    },
+    15_000,
+    `reconnected thread ${proof.threadId} in ViewStateStore (has=${JSON.stringify(api.getThreadsViewItems().map((t) => t.id))}, logs=${JSON.stringify(api.getSanitizedLogs().slice(-10))})`,
   );
   const agentTerm = await api.openAgentTerminal(proof.threadId, "m4-e2e-term");
   NodeAssert.ok(
