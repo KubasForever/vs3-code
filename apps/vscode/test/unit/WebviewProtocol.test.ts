@@ -1,4 +1,8 @@
 import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
+  authScopeResponse,
+  type AuthSessionState,
   CommandId,
   MessageId,
   ProjectId,
@@ -10,19 +14,26 @@ import {
 } from "@t3tools/contracts";
 import {
   DEFAULT_SERVER_SETTINGS,
+  ServerSettings,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { decodePanelMessage, decodeRpcFrame, externalHttpUrl } from "../../src/webview/protocol.ts";
 import {
   isConversationCommand,
+  isSupportedProviderMutation,
+  panelScopes,
+  panelSettingsScopes,
   PANEL_RPC_METHODS,
   panelDescriptor,
   publicSettings,
   scopeShellStream,
 } from "../../src/webview/rpcPolicy.ts";
+
+const encodeSettings = Schema.encodeSync(Schema.toCodecJson(ServerSettings));
 
 describe("VS3 Code webview boundary", () => {
   it("recognizes transport correlation frames and drops attached headers", () => {
@@ -96,6 +107,93 @@ describe("VS3 Code webview boundary", () => {
     expect(PANEL_RPC_METHODS).not.toContain("terminal.write");
     expect(PANEL_RPC_METHODS).not.toContain("server.updateSettings");
     expect(PANEL_RPC_METHODS).not.toContain("server.upsertKeybinding");
+  });
+
+  it("projects exact authenticated permissions solely into the trusted local Settings surface", () => {
+    const session = {
+      authenticated: true,
+      auth: {
+        policy: "desktop-managed-local",
+        bootstrapMethods: ["desktop-bootstrap"],
+        sessionMethods: ["bearer-access-token"],
+        sessionCookieName: "fixture",
+        serverUpdateScope: "environment:maintain",
+      },
+      ...authScopeResponse([
+        "orchestration:read",
+        AuthSettingsWriteScope,
+        AuthProvidersManageScope,
+      ]),
+    } satisfies AuthSessionState;
+    expect(session.scopes).not.toContain(AuthProvidersManageScope);
+    expect(panelScopes(session, true)).toEqual([
+      "orchestration:read",
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+    ]);
+    expect(panelScopes(session, false)).toEqual(["orchestration:read"]);
+    expect(
+      panelScopes({ ...session, auth: { ...session.auth, policy: "remote-reachable" } }, true),
+    ).toEqual(["orchestration:read"]);
+    expect(panelScopes({ ...session, permissions: ["orchestration:read"] }, true)).toEqual([
+      "orchestration:read",
+    ]);
+    expect(panelScopes({ ...session, authenticated: false }, true)).toEqual([]);
+  });
+
+  it("validates provider mutations and denies settings patches outside the editor's responsibilities", () => {
+    const mutation = {
+      operation: "create",
+      instanceId: ProviderInstanceId.make("antigravityFixture"),
+      instance: {
+        driver: ProviderDriverKind.make("antigravity"),
+        config: { binaryPath: "/fixture/agy" },
+      },
+    } as const;
+    expect(panelSettingsScopes({}, mutation)).toEqual([AuthProvidersManageScope]);
+    expect(panelSettingsScopes({ setModelFavorites: [] }, mutation)).toEqual([
+      AuthSettingsWriteScope,
+      AuthProvidersManageScope,
+    ]);
+    expect(panelSettingsScopes({ enablePreviewTunnel: true }, undefined)).toBeNull();
+    expect(panelSettingsScopes({ providerInstances: {} }, mutation)).toBeNull();
+    expect(isSupportedProviderMutation(mutation)).toBe(true);
+    expect(
+      isSupportedProviderMutation({
+        ...mutation,
+        instance: { ...mutation.instance, config: { binaryPath: 2 } },
+      }),
+    ).toBe(false);
+    expect(
+      isSupportedProviderMutation({
+        ...mutation,
+        instance: { ...mutation.instance, config: { secretReference: "hidden" } },
+      }),
+    ).toBe(false);
+
+    const settings = publicSettings(
+      {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [mutation.instanceId]: {
+            ...mutation.instance,
+            config: {
+              binaryPath: "/fixture/agy",
+              apiKey: "fixture-secret",
+              hiddenToken: "private-token",
+            },
+          },
+        },
+      },
+      () => false,
+      true,
+    );
+    expect(settings.providerInstances[mutation.instanceId]?.config).toMatchObject({
+      binaryPath: "/fixture/agy",
+      apiKey: "••••••",
+    });
+    const encoded = encodeSettings(settings);
+    expect(JSON.stringify(encoded)).not.toMatch(/fixture-secret|private-token/);
   });
 
   it("keeps configured model instances eligible without forwarding provider credentials", () => {

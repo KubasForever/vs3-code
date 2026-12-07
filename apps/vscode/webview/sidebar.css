@@ -1,62 +1,205 @@
-/* Scoped VS3 Code workbench presentation rules (no-op outside VS Code webviews). */
-
-html[data-vs3-presentation="sidebar"],
-html[data-vs3-presentation="sidebar"] body,
-html[data-vs3-presentation="sidebar"] #root,
-html[data-vs3-presentation="settings"],
-html[data-vs3-presentation="settings"] body,
-html[data-vs3-presentation="settings"] #root {
-  height: 100%;
+/* VS Code supplies its color variables on body, including in portaled menus. */
+html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]),
+html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) body,
+html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) #root {
   width: 100%;
-  overflow: hidden;
+  height: 100%;
   margin: 0;
   padding: 0;
+  overflow: hidden;
 }
 
-/* Harmonize webview surface with VS Code workbench theme while preserving T3 Code tokens. */
-html[data-vs3-presentation="sidebar"] {
-  --background: var(--vscode-sideBar-background, var(--background));
+html[data-vs3-presentation="sidebar"] body {
+  --vs3-canvas: var(--vscode-sideBar-background, var(--color-zinc-25));
 }
 
-html[data-vs3-presentation="settings"] {
-  --background: var(--vscode-editor-background, var(--background));
+html[data-vs3-presentation="settings"] body {
+  --vs3-canvas: var(--vscode-editor-background, var(--color-zinc-25));
 }
 
-/* Prevent horizontal overflow and keep composer anchored at narrow 280px-600px sidebar widths. */
-html[data-vs3-presentation="sidebar"] main,
+html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) body {
+  --background: var(--vs3-canvas);
+  --app-chrome-background: var(--vs3-canvas);
+  --toolbar-background: var(--vs3-canvas);
+  --sidebar: var(--vscode-sideBar-background, var(--vs3-canvas));
+  --foreground: var(--vscode-foreground, currentColor);
+  --muted-foreground: var(--vscode-descriptionForeground, var(--foreground));
+  --sidebar-foreground: var(--foreground);
+  --sidebar-muted-foreground: var(--muted-foreground);
+  --popover: var(--vscode-menu-background, var(--vs3-canvas));
+  --popover-foreground: var(--vscode-menu-foreground, var(--foreground));
+  --card: var(--vscode-editorWidget-background, var(--vs3-canvas));
+  --card-foreground: var(--foreground);
+  --input: var(--vscode-input-background, var(--card));
+  --border: var(
+    --vscode-contrastBorder,
+    var(--vscode-input-border, color-mix(in srgb, var(--foreground) 18%, transparent))
+  );
+  --ring: var(--vscode-focusBorder, var(--primary));
+  --accent: var(--vscode-list-hoverBackground, var(--input));
+  --accent-foreground: var(--vscode-list-hoverForeground, var(--foreground));
+  --muted: var(--vscode-editorWidget-background, var(--vs3-canvas));
+  --sidebar-row-hover: var(--accent);
+  --sidebar-row-selected: var(--vscode-list-inactiveSelectionBackground, var(--accent));
+  --sidebar-row-active: var(--sidebar-row-selected);
+  --chat-composer-glass-surface: var(--input);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 13px;
+}
+
 html[data-vs3-presentation="sidebar"] [data-slot="sidebar-inset"] {
-  min-width: 0 !important;
-  max-width: 100% !important;
-  overflow-x: hidden !important;
-}
-
-/* Avoid duplicate sidebar toggle icon next to Vs3SidebarHeader's compact History button. */
-html[data-vs3-presentation="sidebar"] header [data-sidebar="trigger"] {
-  display: none !important;
-}
-
-/* Keep composer footer toolbar wrap-safe at 280px width without button overlap. */
-html[data-vs3-presentation="sidebar"] [data-chat-composer] {
-  max-width: 100%;
-}
-
-html[data-vs3-presentation="sidebar"] [data-chat-composer] button {
   min-width: 0;
+  min-height: 0;
+}
+html[data-vs3-presentation="sidebar"] header [data-sidebar="trigger"] {
+  display: none;
+}
+
+html[data-vs3-presentation="sidebar"]
+  :is(.chat-composer-lane, [data-chat-canvas] .messages-timeline-scroll) {
+  padding-inline: 8px;
+}
+
+[data-vs3-draft-heading] h1 {
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+[data-vs3-draft-heading] h1 > span {
+  font-size: inherit;
+}
+
+html[data-vs3-presentation="sidebar"] [data-chat-composer-footer] {
+  padding-inline: 6px;
+  padding-bottom: 5px;
+}
+html[data-vs3-presentation="sidebar"] [data-chat-composer-footer] > [data-composer-attach] {
+  margin-inline-end: 4px;
+}
+html[data-vs3-presentation="sidebar"] [data-chat-composer-actions="right"] {
+  gap: 4px;
+}
+html[data-vs3-presentation="sidebar"] [data-chat-provider-unavailable] {
+  min-width: 0;
+  flex-shrink: 1;
+  max-width: 100%;
+  font-size: 12px;
+}
+html[data-vs3-presentation="sidebar"] [data-chat-composer-body] {
+  padding-inline: 9px;
+}
+
+[data-slot="popover-positioner"]:has(> [data-vs3-model-picker]) {
+  width: min(34rem, calc(100vw - 20px));
+}
+[data-vs3-model-picker] {
+  width: 100%;
+  max-height: var(--available-height);
+}
+[data-vs3-model-picker] [data-slot="popover-viewport"] {
+  overflow: hidden;
+}
+[data-vs3-model-picker] [data-model-picker-body] {
+  flex-direction: row;
+  height: min(305px, 60dvh);
+}
+[data-vs3-model-picker] [data-model-picker-content] {
+  flex: 1;
+  flex-direction: column;
+  width: auto;
+  max-width: none;
+  height: auto;
+  min-width: 0;
+}
+[data-vs3-model-picker] [data-model-picker-sidebar] {
+  width: 100%;
+  border-bottom: 1px solid var(--border);
+}
+[data-vs3-model-picker] [data-model-picker-sidebar] > div {
+  overflow: auto hidden;
+}
+[data-vs3-model-picker] [data-model-picker-sidebar] > div > div {
+  flex-direction: row;
+  gap: 2px;
+  padding: 3px 4px;
+}
+[data-vs3-model-picker] [data-model-picker-provider] {
+  flex: 0 0 26px;
+  width: 26px;
+}
+[data-vs3-model-picker] [data-model-picker-provider] button[aria-pressed="true"] {
+  background: var(--sidebar-row-selected);
+  box-shadow: inset 0 -2px var(--ring);
+}
+[data-vs3-model-picker] input[role="combobox"],
+[data-vs3-model-picker] [data-slot="combobox-item-content"] .truncate {
+  font-size: 12px;
+}
+[data-vs3-model-picker] [data-slot="combobox-item"] {
+  min-height: 28px;
+  padding-inline: 5px;
+}
+[data-vs3-model-picker] [data-slot="combobox-item-content"],
+[data-vs3-model-picker] [data-slot="combobox-item-content"] > div {
+  gap: 4px;
+}
+[data-vs3-model-picker] [data-model-picker-effort] {
+  flex: 0 0 clamp(80px, 28%, 146px);
+  min-width: 0;
+  height: auto;
+  width: auto;
+  border-top: 0;
+  border-left: 1px solid var(--border);
+}
+[data-vs3-model-picker] [data-model-picker-effort] > div {
+  padding-inline: 6px;
+}
+[data-vs3-model-picker] [data-effort-row] {
+  min-height: 26px;
+  height: auto;
+  padding: 3px 4px;
+  gap: 4px;
+  font-size: 12px;
+}
+[data-vs3-model-picker] [data-effort-level] > span.truncate {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-vs3-model-picker] [data-model-picker-effort] [role="radiogroup"] {
+  min-width: 0;
+}
+
+html[data-vs3-presentation="settings"] [data-slot="settings-row"] {
+  padding-block: 8px;
+}
+html[data-vs3-presentation="settings"] [data-slot="settings-row"] :is([data-slot="input"], select) {
   max-width: 100%;
 }
 
-html[data-vs3-presentation="sidebar"] form div.flex.items-center.justify-between {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-
-html[data-vs3-presentation="sidebar"] pre,
-html[data-vs3-presentation="sidebar"] code {
-  max-width: 100%;
-}
-
-/* High contrast focus clarity */
 html.vs3-hc :focus-visible {
-  outline: 2px solid var(--vscode-focusBorder, currentColor) !important;
-  outline-offset: 1px;
+  outline: 2px solid var(--vscode-focusBorder, currentColor);
+  outline-offset: -2px;
+}
+
+[data-vs3-settings-editor] > div > nav {
+  width: 184px;
+}
+[data-vs3-settings-editor] > div > div > header {
+  height: 38px;
+  padding-inline-start: 14px;
+}
+@media (max-width: 767px) {
+  [data-vs3-settings-editor] > div > nav:not(.absolute) {
+    width: 48px;
+  }
+  [data-vs3-settings-editor] > div > nav.absolute {
+    width: 100%;
+  }
+}
+[data-vs3-settings-editor] nav [data-slot="sidebar-menu-button"] {
+  font-size: 12px;
+}
+[data-vs3-settings-editor] [data-provider-detail] [data-slot="settings-row"] {
+  min-height: 0;
 }

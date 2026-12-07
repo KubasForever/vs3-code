@@ -1,6 +1,12 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
-import type { AuthSessionState, CheckpointId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  authScopeResponse,
+  type AuthSessionState,
+  type CheckpointId,
+  type EnvironmentId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -15,7 +21,7 @@ import type { ViewStateStore } from "../state/ViewStateStore.ts";
 import { canonicalizeLocalPath } from "../workspace/WorkspaceIdentity.ts";
 import type { WorkspaceSync } from "../workspace/WorkspaceSync.ts";
 import { decodePanelMessage, externalHttpUrl, type PresentationMode } from "./protocol.ts";
-import { PANEL_SCOPES, SETTINGS_SCOPES, panelDescriptor } from "./rpcPolicy.ts";
+import { panelDescriptor, panelScopes } from "./rpcPolicy.ts";
 import { openPanelRpcSession } from "./rpcSession.ts";
 
 const viewType = "vs3code.agent";
@@ -447,11 +453,18 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
         config.environment.environmentId !== runtime.activeEnvironmentId
       )
         return;
+      const authenticated = runtime.managedSession(config.environment.environmentId);
+      if (!authenticated?.authenticated) return;
       initializedEnvironment = config.environment.environmentId;
       const session: AuthSessionState = {
         authenticated: true,
         auth: config.auth,
-        scopes: allowSettingsWrite ? SETTINGS_SCOPES : PANEL_SCOPES,
+        ...authScopeResponse(
+          panelScopes(
+            authenticated,
+            allowSettingsWrite && trust.classify().kind === "trusted-local",
+          ),
+        ),
       };
       send({
         type: "initialize",
@@ -730,14 +743,29 @@ function restrictedHtml(): string {
 }
 
 async function panelHtml(webview: vscode.Webview, assets: vscode.Uri): Promise<string> {
-  const manifest: Record<string, { readonly file: string; readonly isEntry?: boolean }> =
-    JSON.parse(
-      await NodeFSP.readFile(vscode.Uri.joinPath(assets, ".vite", "manifest.json").fsPath, "utf8"),
-    );
+  const manifest: Record<
+    string,
+    {
+      readonly file: string;
+      readonly css?: readonly string[];
+      readonly isEntry?: boolean;
+    }
+  > = JSON.parse(
+    await NodeFSP.readFile(vscode.Uri.joinPath(assets, ".vite", "manifest.json").fsPath, "utf8"),
+  );
   const entry = Object.values(manifest).find((item) => item.isEntry);
   if (!entry || !/^assets\/[a-zA-Z0-9_-]+\.js$/.test(entry.file)) {
     throw new Error("Invalid VS3 Code webview build manifest.");
   }
+  const styles = (entry.css ?? [])
+    .map((file) => {
+      if (!/^assets\/[a-zA-Z0-9_-]+\.css$/.test(file)) {
+        throw new Error("Invalid VS3 Code webview stylesheet path.");
+      }
+      const uri = webview.asWebviewUri(vscode.Uri.joinPath(assets, file));
+      return `<link rel="stylesheet" href="${uri}">`;
+    })
+    .join("\n");
   const script = webview.asWebviewUri(vscode.Uri.joinPath(assets, entry.file));
   const nonce = NodeCrypto.randomBytes(24).toString("base64");
   const source = webview.cspSource;
@@ -748,6 +776,7 @@ async function panelHtml(webview: vscode.Webview, assets: vscode.Uri): Promise<s
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' ${source}; style-src ${source} 'unsafe-inline'; font-src ${source}; img-src ${source} data: blob:; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none';">
 <title>VS3 Code</title>
+${styles}
 </head>
 <body><div id="root"></div><script type="module" nonce="${nonce}" src="${script}"></script></body>
 </html>`;

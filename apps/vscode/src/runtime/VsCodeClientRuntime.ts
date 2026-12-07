@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import {
+  type AuthSessionState,
   type CheckpointId,
   type CheckpointScopeId,
   CommandId,
@@ -45,7 +46,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import type { SecretStorageAdapter } from "../auth/SecretStorageAdapter.ts";
-import { exchangeBootstrapTokenForBearer } from "../auth/ServerAuthClient.ts";
+import { exchangeBootstrapTokenForBearer, readManagedSession } from "../auth/ServerAuthClient.ts";
 import type { OutputLogger } from "../diagnostics/OutputLogger.ts";
 import type { SecretRedactor } from "../diagnostics/Redactor.ts";
 import type { TrustGuard } from "../security/TrustGuard.ts";
@@ -86,6 +87,7 @@ export class VsCodeClientRuntime {
   > | null = null;
   #activeEnvironmentId: EnvironmentId | null = null;
   #activeServer: RunningServerInfo | null = null;
+  #authSession: AuthSessionState | null = null;
   #connectionState: RuntimeConnectionState = "disconnected";
   #lastError: string | undefined;
 
@@ -188,6 +190,10 @@ export class VsCodeClientRuntime {
         ).access_token;
 
       this.#redactor.registerSecret(bearerToken);
+      const authSession = await readManagedSession(server.httpBaseUrl, bearerToken);
+      if (!authSession.authenticated)
+        throw new Error("The managed bearer session is unauthenticated.");
+      this.#authSession = authSession;
       this.#transition("authenticated");
 
       const environmentId = server.descriptor.environmentId;
@@ -285,6 +291,7 @@ export class VsCodeClientRuntime {
       }
     }
     this.#activeEnvironmentId = null;
+    this.#authSession = null;
     if (this.#connectionState !== "reconnecting") {
       this.#transition("disconnected");
     }
@@ -858,6 +865,12 @@ export class VsCodeClientRuntime {
     this.#registrationsRef = null;
     this.#activeServer = null;
     this.#listeners.clear();
+  }
+
+  managedSession(environmentId: EnvironmentId): AuthSessionState | null {
+    return this.state === "ready" && this.#activeEnvironmentId === environmentId
+      ? this.#authSession
+      : null;
   }
 
   webviewSession(environmentId: EnvironmentId) {

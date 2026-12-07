@@ -1903,7 +1903,8 @@ export default function ChatView(props: ChatViewProps) {
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
-  const isDraftHeroState = resolveDraftHeroState({
+  const sidebarPresentation = vs3PresentationMode() === "sidebar";
+  const showDraftHeadline = resolveDraftHeroState({
     isLocalDraftThread,
     hasTimelineEntries: draftTimelineEntries.length > 0,
     isWorking,
@@ -1911,6 +1912,7 @@ export default function ChatView(props: ChatViewProps) {
     backgroundSubmissionPending,
     hasWorktreeSetupCard: worktreeSetup !== null,
   });
+  const isDraftHeroState = showDraftHeadline && !sidebarPresentation;
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
     composerAnchorRef: draftHeroComposerAnchorRef,
@@ -3956,6 +3958,18 @@ export default function ChatView(props: ChatViewProps) {
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
+              {sidebarPresentation && showDraftHeadline ? (
+                <div
+                  data-vs3-draft-heading
+                  className="pointer-events-none absolute inset-x-0 top-[35%]"
+                >
+                  <DraftHeroHeadline
+                    draftId={draftId}
+                    activeProjectRef={activeProjectRef}
+                    activeProjectTitle={activeProject?.title ?? null}
+                  />
+                </div>
+              ) : null}
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
                   pendingApprovals={pendingApprovals}
@@ -4062,7 +4076,7 @@ export default function ChatView(props: ChatViewProps) {
                   onIsAtEndChange={onIsAtEndChangeStable}
                   onViewportAttach={attachTimelineViewport}
                   onFooterGrow={onTimelineFooterGrowStable}
-                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                  hideEmptyPlaceholder={showDraftHeadline || threadDetailLoading}
                   emptyPlaceholderInset={composerReservedHeight}
                   topFadeEnabled={!hasTimelineTopBanner}
                   {...(threadHistoryControls === undefined
@@ -4187,7 +4201,8 @@ export default function ChatView(props: ChatViewProps) {
                                 activeThreadRuns={serverProjection?.runs ?? EMPTY_RUNS}
                                 readPromptHistory={readPromptHistory}
                                 forceExpandedOnMobile={
-                                  forceExpandedMobileComposer && isDraftHeroState
+                                  sidebarPresentation ||
+                                  (forceExpandedMobileComposer && isDraftHeroState)
                                 }
                                 projectSelectionRequired={
                                   isLocalDraftThread && activeProject === null

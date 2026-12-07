@@ -261,7 +261,9 @@ export function ComposerControlsBar(props: {
       className="shrink-0"
     >
       <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
+      <span className="min-w-0 truncate">
+        {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
+      </span>
     </ComposerControl>
   ) : (
     <>

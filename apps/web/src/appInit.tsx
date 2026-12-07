@@ -322,7 +322,7 @@ export function startAppServices(): AppRouter {
   startSlowRpcRequestToasts();
   startHostFreezeToasts();
   startLegacyThreadMigrationToast();
-  startPermissionUpdateNotices(router);
+  if (!import.meta.env.VS3CODE_WEBVIEW) startPermissionUpdateNotices(router);
   startThreadNotifications(appAtomRegistry, router);
   startGuideRunNotifications(appAtomRegistry, router);
   if (isElectron) startDesktopUpdateLaunchNotice();

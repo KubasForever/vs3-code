@@ -10,11 +10,11 @@
 
 ```sh
 # 1. Verify checksum
-shasum -a 256 -c release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix.sha256
+shasum -a 256 -c release/vs3-code-0.1.0-alpha.3-darwin-arm64.vsix.sha256
 
 # 2. Install extension (works even if `code` is not on your shell PATH)
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
-  --install-extension release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix \
+  --install-extension release/vs3-code-0.1.0-alpha.3-darwin-arm64.vsix \
   --force
 ```
 
@@ -22,7 +22,7 @@ Alternatively, install directly in the VS Code UI:
 
 1. Open VS Code and press `Cmd+Shift+P`.
 2. Run **Extensions: Install from VSIX...**
-3. Select `release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix`.
+3. Select `release/vs3-code-0.1.0-alpha.3-darwin-arm64.vsix`.
 
 _(Optional: add `code` to your shell `PATH` via `Cmd+Shift+P` → **Shell Command: Install 'code' command in PATH**.)_
 
@@ -34,9 +34,17 @@ _(Optional: add `code` to your shell `PATH` via `Cmd+Shift+P` → **Shell Comman
 4. **Settings** opens in a dedicated central **VS3 Code Settings** editor tab alongside your code and right sidebar. Enable a provider under **Agents → Providers** to start chatting.
 5. Need the full standalone layout? Run **VS3 Code: Open Agent (Expanded Editor)** from the Command Palette or choose **Split** from the conversation overflow menu.
 
-## Upgrading from `0.1.0-alpha.1`
+## Upgrading from `0.1.0-alpha.2`
 
-Install `release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix` with `--force` (or via **Extensions: Install from VSIX...**) and reload the VS Code window. Existing workspace associations, threads, and local server data are preserved.
+Install `release/vs3-code-0.1.0-alpha.3-darwin-arm64.vsix` with `--force` (or via **Extensions: Install from VSIX...**) and reload the VS Code window. Existing workspace associations, threads, and local server data are preserved.
+
+## Set up Antigravity
+
+1. Open a trusted local folder and open **VS3 Code Settings** from the conversation menu. Select **Providers**, then **Add provider → Antigravity**.
+2. Choose a label and instance ID. For automatic discovery, leave **Binary path** empty. To use an existing Antigravity CLI, enter the path to its `agy` executable. Upstream requires version 1.5.1 or later and recommends 1.5.22 or later. See [T3 Code’s Antigravity guide](../user/providers-antigravity.md).
+3. Add the instance, select it in **Providers**, and finish setup. If prompted, install the upstream-managed runtime or configure your existing CLI. Sign in using the provider’s supported browser flow. Credentials are stored by the managed server or provider profile.
+4. Refresh provider status if needed. Confirm **Ready** and check the available models. Start a new thread, open the model picker, select Antigravity, and verify that the catalog and any advertised reasoning levels match your account. Send a short message only if you intend to use your provider quota.
+5. Reload VS Code and reopen **Providers** to verify that the instance and binary path persisted.
 
 ## Uninstall
 

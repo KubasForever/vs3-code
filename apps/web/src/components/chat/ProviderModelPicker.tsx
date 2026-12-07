@@ -5,6 +5,7 @@ import {
   type ProviderDriverKind,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
+import { vs3PresentationMode } from "../../vs3CodeBridge";
 import { RegistryContext } from "@effect/atom-react";
 import { T, useGT, plural, part } from "gt-react";
 import {
@@ -156,6 +157,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
   const size = props.size ?? "sm";
   const docked = props.effortColumn !== undefined;
+  const sidebarPicker = docked && vs3PresentationMode() === "sidebar";
 
   const activeEntry =
     props.instanceEntries.find((entry) => entry.instanceId === props.activeInstanceId) ?? null;
@@ -321,7 +323,12 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(props.keybindings ? { keybindings: props.keybindings } : {})}
       modelOptionsByInstance={props.modelOptionsByInstance}
       terminalOpen={props.terminalOpen ?? false}
-      onRequestClose={() => setIsMenuOpen(false)}
+      onRequestClose={(reason) => {
+        setIsMenuOpen(false);
+        if (sidebarPicker && reason === "escape-key") {
+          window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
+        }
+      }}
       {...(props.onOpenProviderSetup ? { onOpenProviderSetup: props.onOpenProviderSetup } : {})}
       getModelDisabledReason={(instanceId, model) =>
         props.disabled
@@ -332,6 +339,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       {...(docked
         ? {
             docked,
+            sidebarPicker,
             onFocusEffort: () => void focusEffort("any"),
             // Inside the fixed height, so switching to or from a ChatGPT plan never resizes it.
             ...(props.selectedModels === undefined
@@ -471,6 +479,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           };
         }}
         initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+        finalFocus={
+          sidebarPicker
+            ? (closeType) => (closeType === "keyboard" ? triggerRef.current : true)
+            : undefined
+        }
         align={props.popupAlign ?? "start"}
         // Docked, the popup opens above the composer and slides over it when that space is short,
         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
@@ -478,6 +491,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
           : {})}
         className="before:hidden"
+        data-vs3-model-picker={sidebarPicker ? "" : undefined}
         padding="none"
         touchBackdrop
       >
@@ -486,7 +500,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
             <div className="flex max-h-(--available-height) flex-col">
               {/* One fixed height, so a model with more options never resizes the popup. Short
                   windows shrink it and keep the footer. */}
-              <div className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col">
+              <div
+                data-model-picker-body
+                className="flex h-86.5 min-h-0 max-sm:h-auto max-sm:flex-col"
+              >
                 {picker}
                 <div
                   data-model-picker-effort

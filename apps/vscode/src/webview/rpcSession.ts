@@ -1,4 +1,6 @@
 import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   EnvironmentAuthorizationError,
   ORCHESTRATION_V2_WS_METHODS as ORCH,
   RpcScopeAuthorization,
@@ -9,8 +11,10 @@ import {
   type EnvironmentId,
   type ProjectId,
   type ServerConfig,
+  type ServerSettingsPatch,
   type ServerConfigStreamEvent,
   type ThreadId,
+  type ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -20,16 +24,19 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { RpcClientError, RpcGroup, RpcServer } from "effect/rpc";
+import { Rpc, RpcClientError, RpcGroup, RpcServer } from "effect/rpc";
 import type * as RpcMessage from "effect/rpc/RpcMessage";
 import { json } from "effect/rpc/RpcSerialization";
 
 import type { VsCodeClientRuntime } from "../runtime/VsCodeClientRuntime.ts";
 import type { TrustGuard } from "../security/TrustGuard.ts";
 import {
-  PANEL_SCOPES,
+  PANEL_RPC_METHODS,
+  PROVIDER_SETUP_RPC_METHODS,
   SETTINGS_RPC_METHODS,
-  SETTINGS_SCOPES,
+  isSupportedProviderMutation,
+  panelScopes,
+  panelSettingsScopes,
   isConversationCommand,
   panelDescriptor,
   publicSettings,
@@ -70,11 +77,15 @@ function hostStream<A, E>(stream: Stream.Stream<A, E>) {
   );
 }
 
-function publicConfig(config: ServerConfig, policy: PanelPolicy): ServerConfig {
+function publicConfig(
+  config: ServerConfig,
+  policy: PanelPolicy,
+  settingsEditor: boolean,
+): ServerConfig {
   return {
     ...config,
     environment: panelDescriptor(config.environment),
-    settings: publicSettings(config.settings, policy.permitsProject),
+    settings: publicSettings(config.settings, policy.permitsProject, settingsEditor),
     availableEditors: [],
     remoteOpenTargets: [],
     directEndpoints: [],
@@ -133,25 +144,56 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
     );
   };
 
+  const settingsConnection = () =>
+    policy.allowSettingsWrite === true && policy.trust.classify().kind === "trusted-local";
+  const scopes = () =>
+    panelScopes(runtime.managedSession(policy.environmentId), settingsConnection());
+  const permitsModelPreferences = (patch: ServerSettingsPatch) => {
+    const keys = Object.keys(patch);
+    const auth = runtime.managedSession(policy.environmentId);
+    return (
+      auth?.auth.policy === "desktop-managed-local" &&
+      policy.trust.classify().kind === "trusted-local" &&
+      (auth.permissions ?? auth.scopes)?.includes(AuthSettingsWriteScope) === true &&
+      keys.length > 0 &&
+      keys.every((key) => key === "setModelFavorites" || key === "migrateModelPreferences")
+    );
+  };
+  const canManageProviders = () => scopes().includes(AuthProvidersManageScope);
+  const readSettings = () => client[WS.serverGetSettings]({}).pipe(Effect.catch(() => denied()));
+  const verifyAntigravity = (instanceId: ProviderInstanceId) =>
+    hostEffect(client[WS.serverGetConfig]({})).pipe(
+      Effect.catch(() => denied()),
+      Effect.filterOrElse(
+        (config) =>
+          config.providers.some(
+            (provider) => provider.instanceId === instanceId && provider.driver === "antigravity",
+          ),
+        denied,
+      ),
+    );
+
   const authorization = Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) =>
     Effect.suspend(() => {
       try {
         policy.trust.assertCanStartManagedServer();
         policy.trust.assertCanInvokeRpc(rpc._tag, payload);
         if (runtime.activeEnvironmentId !== policy.environmentId) return denied();
-        const allowedScopes: ReadonlyArray<string> = policy.allowSettingsWrite
-          ? SETTINGS_SCOPES
-          : PANEL_SCOPES;
-        const required = clientRpcRequiredScopes(rpc._tag, payload);
-        return required.every((scope) => allowedScopes.includes(scope)) ? effect : denied();
+        if (
+          rpc._tag !== WS.serverUpdateSettings &&
+          !PANEL_RPC_METHODS.some((tag) => tag === rpc._tag) &&
+          !settingsConnection()
+        )
+          return denied();
+        const allowed = scopes();
+        const required = PROVIDER_SETUP_RPC_METHODS.some((tag) => tag === rpc._tag)
+          ? [AuthProvidersManageScope]
+          : rpc._tag === WS.serverUpsertKeybinding
+            ? [AuthSettingsWriteScope]
+            : clientRpcRequiredScopes(rpc._tag, payload);
+        return required.every((scope) => allowed.includes(scope)) ? effect : denied();
       } catch {
-        const scope = clientRpcRequiredScopes(rpc._tag, payload)[0] ?? "orchestration:read";
-        return Effect.fail(
-          new EnvironmentAuthorizationError({
-            ...authScopeRequiredResponse(scope),
-            message: "The workspace is unavailable to this panel.",
-          }),
-        );
+        return denied();
       }
     }),
   );
@@ -160,14 +202,17 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
     [WS.serverProbe]: (query) => hostEffect(client[WS.serverProbe](query)),
     [WS.serverGetConfig]: (query) =>
       hostEffect(client[WS.serverGetConfig](query)).pipe(
-        Effect.map((config) => publicConfig(config, policy)),
+        Effect.map((config) => publicConfig(config, policy, canManageProviders())),
       ),
     [WS.subscribeServerConfig]: () =>
       hostStream(session.subscribeServerConfig({})).pipe(
         Stream.filterMap((event): Result.Result<ServerConfigStreamEvent, void> => {
           switch (event.type) {
             case "snapshot":
-              return Result.succeed({ ...event, config: publicConfig(event.config, policy) });
+              return Result.succeed({
+                ...event,
+                config: publicConfig(event.config, policy, canManageProviders()),
+              });
             case "settingsUpdated":
               return event.payload.settings === undefined
                 ? Result.failVoid
@@ -175,7 +220,11 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
                     ...event,
                     payload: {
                       ...event.payload,
-                      settings: publicSettings(event.payload.settings, policy.permitsProject),
+                      settings: publicSettings(
+                        event.payload.settings,
+                        policy.permitsProject,
+                        canManageProviders(),
+                      ),
                     },
                   });
             case "compactSnapshot":
@@ -189,10 +238,20 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       ),
     [WS.subscribeServerLifecycle]: (query) =>
       hostStream(client[WS.subscribeServerLifecycle](query)),
+    [WS.subscribeVcsBranch]: (input) =>
+      policy.permitsWorkspacePath(input.cwd)
+        ? hostStream(client[WS.subscribeVcsBranch](input))
+        : Stream.fromEffect(denied()),
+    [WS.vcsRefreshBranch]: (input) =>
+      policy.permitsWorkspacePath(input.cwd)
+        ? hostEffect(client[WS.vcsRefreshBranch](input))
+        : denied(),
     [WS.serverRefreshProviders]: ({
       instanceId,
       cwd,
       machineCatalog,
+      refreshModels,
+      modelCatalogOnly,
       workspaceSnapshotsOnDemand,
       providerCatalogsOnDemand,
     }) =>
@@ -203,6 +262,8 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
               instanceId,
               cwd,
               machineCatalog,
+              ...(canManageProviders() ? { refreshModels } : {}),
+              modelCatalogOnly,
               workspaceSnapshotsOnDemand,
               providerCatalogsOnDemand,
             }),
@@ -276,16 +337,94 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
           )
         : denied();
     },
-    [WS.serverUpdateSettings]: (input) => {
-      if (!policy.allowSettingsWrite) return denied();
-      policy.trust.assertCanRunWorkspaceWrite("updateSettings");
-      return hostEffect(client[WS.serverUpdateSettings](input));
-    },
-    [WS.serverUpsertKeybinding]: (input) => {
-      if (!policy.allowSettingsWrite) return denied();
-      policy.trust.assertCanRunWorkspaceWrite("upsertKeybinding");
-      return hostEffect(client[WS.serverUpsertKeybinding](input));
-    },
+    [WS.serverUpdateSettings]: Effect.fn("VS3Code.updateSettings")(function* ({
+      patch,
+      providerInstanceMutation: mutation,
+    }: Rpc.Payload<Extract<SettingsRpc, { _tag: typeof WS.serverUpdateSettings }>>) {
+      const required = panelSettingsScopes(patch, mutation);
+      const allowed = scopes();
+      if (
+        required === null ||
+        (!required.every((scope) => allowed.includes(scope)) &&
+          !(mutation === undefined && permitsModelPreferences(patch))) ||
+        (mutation !== undefined && !isSupportedProviderMutation(mutation))
+      )
+        return yield* denied();
+
+      let next = mutation;
+      if (mutation?.operation === "upsert") {
+        const settings = yield* readSettings();
+        const current = settings.providerInstances[mutation.instanceId];
+        if (current !== undefined && current.driver !== mutation.instance.driver)
+          return yield* denied();
+        // These values are deliberately absent from the Settings webview's projection.
+        const environment = current?.environment;
+        // The server preserves redacted secret fields, but references in the environment cannot
+        // safely be round-tripped through the VS3 bridge. Require use of the original host here.
+        if (environment?.length) return yield* denied();
+        if (mutation.instance.driver !== "antigravity" && current?.config !== undefined) {
+          next = { ...mutation, instance: { ...mutation.instance, config: current.config } };
+        }
+      }
+      const updated = yield* hostEffect(
+        client[WS.serverUpdateSettings]({
+          patch,
+          ...(next === undefined ? {} : { providerInstanceMutation: next }),
+        }),
+      );
+      return publicSettings(updated, policy.permitsProject, canManageProviders());
+    }),
+    [WS.serverUpsertKeybinding]: (input) => hostEffect(client[WS.serverUpsertKeybinding](input)),
+    [WS.providerAuthSubscribe]: (query) =>
+      Stream.unwrap(
+        verifyAntigravity(query.instanceId).pipe(
+          Effect.as(hostStream(client[WS.providerAuthSubscribe](query))),
+        ),
+      ),
+    [WS.providerAuthStart]: ({ instanceId, methodId }) =>
+      verifyAntigravity(instanceId).pipe(
+        Effect.andThen(
+          hostEffect(
+            client[WS.providerAuthStart]({
+              instanceId,
+              ...(methodId === undefined ? {} : { methodId }),
+              callbackMode: "server",
+            }),
+          ),
+        ),
+      ),
+    [WS.providerAuthRespond]: (query) =>
+      query.response.type === "terminal"
+        ? denied()
+        : verifyAntigravity(query.instanceId).pipe(
+            Effect.andThen(hostEffect(client[WS.providerAuthRespond](query))),
+          ),
+    [WS.providerAuthCancel]: (query) =>
+      verifyAntigravity(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.providerAuthCancel](query))),
+      ),
+    [WS.providerAuthLogout]: (query) =>
+      verifyAntigravity(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.providerAuthLogout](query))),
+      ),
+    [WS.providerInstallSubscribe]: (query) =>
+      Stream.unwrap(
+        verifyAntigravity(query.instanceId).pipe(
+          Effect.as(hostStream(client[WS.providerInstallSubscribe](query))),
+        ),
+      ),
+    [WS.providerInstallStart]: (query) =>
+      verifyAntigravity(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.providerInstallStart](query))),
+      ),
+    [WS.providerInstallCancel]: (query) =>
+      verifyAntigravity(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.providerInstallCancel](query))),
+      ),
+    [WS.providerInstallRemove]: (query) =>
+      verifyAntigravity(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.providerInstallRemove](query))),
+      ),
   });
 
   const protocol = RpcServer.Protocol.of({

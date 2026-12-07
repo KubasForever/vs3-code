@@ -2,7 +2,10 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 
 import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
-import { bootstrapRemoteBearerSession } from "@t3tools/client-runtime/authorization";
+import {
+  bootstrapRemoteBearerSession,
+  fetchRemoteSessionState,
+} from "@t3tools/client-runtime/authorization";
 import {
   ExecutionEnvironmentDescriptor,
   type AuthAccessTokenResult as AuthAccessTokenResultType,
@@ -126,6 +129,14 @@ export async function fetchLoopbackEnvironmentDescriptor(
     );
   }
   return decodeDescriptor(JSON.parse(response.body));
+}
+
+export function readManagedSession(httpBaseUrl: string, bearerToken: string) {
+  return Effect.runPromise(
+    fetchRemoteSessionState({ httpBaseUrl, bearerToken }).pipe(
+      Effect.provide(NodeHttpClient.layerNodeHttp),
+    ),
+  );
 }
 
 export async function exchangeBootstrapTokenForBearer(options: {

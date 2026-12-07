@@ -13,12 +13,12 @@ const { chromium } = NodeModule.createRequire(
 
 const extensionDir = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
 const repoRoot = NodePath.resolve(extensionDir, "../..");
-const alpha1VsixPath = NodePath.resolve(
+const previousVsixPath = NodePath.resolve(
   repoRoot,
   "release",
-  "vs3-code-0.1.0-alpha.1-darwin-arm64.vsix",
+  "vs3-code-0.1.0-alpha.2-darwin-arm64.vsix",
 );
-const vsixPath = NodePath.resolve(repoRoot, "release", "vs3-code-0.1.0-alpha.2-darwin-arm64.vsix");
+const vsixPath = NodePath.resolve(repoRoot, "release", "vs3-code-0.1.0-alpha.3-darwin-arm64.vsix");
 const executable =
   process.env.VS3CODE_VSCODE_EXECUTABLE ||
   "/Applications/Visual Studio Code.app/Contents/MacOS/Code";
@@ -36,8 +36,14 @@ const untrustedWorkspaceDir = NodePath.join(tempRoot, "untrusted-workspace");
 const profileDir = NodePath.join(tempRoot, "user-data");
 const extensionsDir = NodePath.join(tempRoot, "extensions");
 const stateDir = NodePath.join(tempRoot, "isolated-state");
+const serverSettingsPath = NodePath.join(stateDir, "userdata", "settings.json");
+const fixtureBinary = NodePath.join(tempRoot, "agy");
+const fixtureAgent = NodePath.join(repoRoot, "apps/server/scripts/acp-mock-agent.ts");
+const replayAgent = NodePath.join(repoRoot, "apps/server/scripts/dev-replay-agent.ts");
+const testConversation = "Alpha 2 to Alpha 3 conversation";
+const quote = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
 const evidenceDir = NodePath.resolve(
-  process.env.VS3CODE_EVIDENCE_DIR || NodePath.join(repoRoot, "release", "evidence", "m61"),
+  process.env.VS3CODE_EVIDENCE_DIR || NodePath.join(repoRoot, "release", "evidence", "m611"),
 );
 
 await Promise.all([
@@ -92,9 +98,30 @@ const writeUserSettings = async (theme = "Dark Modern") => {
 await writeUserSettings("Dark Modern");
 
 await NodeFSP.writeFile(
-  NodePath.join(stateDir, "userdata", "settings.json"),
+  fixtureBinary,
+  [
+    "#!/bin/sh",
+    `if [ "$1" = "--version" ]; then printf '1.5.22\\n'; exit 0; fi`,
+    `if [ "$1" != "acp" ]; then exit 1; fi`,
+    `if [ "$2" = "--help" ]; then printf 'Fixture ACP support\\n'; exit 0; fi`,
+    "export T3_ACP_AGENT_VERSION=1.5.22 T3_ACP_ANTIGRAVITY=1 T3_ACP_ANTIGRAVITY_THOUGHT_LEVEL=1",
+    `exec ${quote(process.execPath)} ${quote(fixtureAgent)} "$@"`,
+    "",
+  ].join("\n"),
+  { mode: 0o755 },
+);
+const replayInstance = {
+  driver: "acpRegistry",
+  displayName: "Replay fixture",
+  enabled: true,
+  config: { source: "local", commandPath: process.execPath, commandArgs: [replayAgent] },
+};
+await NodeFSP.writeFile(
+  serverSettingsPath,
   JSON.stringify({
     defaultRuntimeMode: "approval-required",
+    enableProviderUpdateChecks: false,
+    backgroundActivity: { providerHealthRefreshInterval: 0 },
     providerInstances: {
       codex: { driver: "codex", enabled: false },
       claudeAgent: { driver: "claudeAgent", enabled: false },
@@ -106,7 +133,9 @@ const cleanEnv = Object.fromEntries(
   Object.entries(process.env).filter(
     ([key]) =>
       key !== "ELECTRON_RUN_AS_NODE" &&
-      !/^(ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|CURSOR_|GROK_|T3CODE_|VS3CODE_SERVER_)/.test(key),
+      !/^(ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|CURSOR_|GROK_|GEMINI_|GOOGLE_|CLOUDSDK_|AGY_|ANTIGRAVITY_|T3CODE_|VS3CODE_SERVER_)/.test(
+        key,
+      ),
   ),
 );
 
@@ -119,41 +148,17 @@ function runVsCodeCli(args) {
   });
 }
 
-// 1. Upgrade path check: if alpha.1 exists, install it first, then upgrade to alpha.2.
-if (NodeFS.existsSync(alpha1VsixPath)) {
-  console.log("[m61-e2e] Installing alpha.1 first for upgrade test...");
-  runVsCodeCli([
+function install(vsix) {
+  return runVsCodeCli([
     "--user-data-dir",
     profileDir,
     "--extensions-dir",
     extensionsDir,
     "--install-extension",
-    alpha1VsixPath,
+    vsix,
     "--force",
   ]);
 }
-
-console.log("[m61-e2e] Installing alpha.2 VSIX:", vsixPath);
-runVsCodeCli([
-  "--user-data-dir",
-  profileDir,
-  "--extensions-dir",
-  extensionsDir,
-  "--install-extension",
-  vsixPath,
-  "--force",
-]);
-
-const installedList = runVsCodeCli([
-  "--user-data-dir",
-  profileDir,
-  "--extensions-dir",
-  extensionsDir,
-  "--list-extensions",
-  "--show-versions",
-]);
-console.log("[m61-e2e] Installed extensions:\n" + installedList.trim());
-NodeAssert.match(installedList, /kubasforever\.vs3-code@0\.1\.0-alpha\.2/);
 
 async function launchInstalledVsCode({ targetWorkspace, openFile, disableTrust }) {
   const args = [
@@ -213,13 +218,19 @@ async function launchInstalledVsCode({ targetWorkspace, openFile, disableTrust }
     context.pages().find((p) => p.url().includes("workbench")) ??
     (await context.waitForEvent("page", { timeout: 25_000 }));
   await page.waitForURL(/workbench\.html/);
+  page.on("console", (event) => {
+    if (event.type() === "error" && !event.text().includes("AgentHostCustomizationMarketplace"))
+      console.error("[renderer]", event.text().slice(0, 550));
+  });
+  page.on("pageerror", (error) => console.error("[workbench] ", error.message));
   await page.setViewportSize({ width: 1440, height: 900 });
+  page.setDefaultTimeout(12_000);
   return { child, browser, page };
 }
 
 async function closeVsCode(session) {
   await session.browser.close().catch(() => undefined);
-  session.child.kill("SIGTERM");
+  if (session.child.exitCode !== null || session.child.signalCode !== null) return;
   await new Promise((resolve) => {
     const timer = setTimeout(() => {
       session.child.kill("SIGKILL");
@@ -229,6 +240,7 @@ async function closeVsCode(session) {
       clearTimeout(timer);
       resolve();
     });
+    session.child.kill("SIGTERM");
   });
 }
 
@@ -245,9 +257,299 @@ async function runCommandPalette(page, commandTitle, excludeTerms = []) {
   await row.first().click();
 }
 
+const screenshot = (page, name) =>
+  page.screenshot({ path: NodePath.join(evidenceDir, name + ".png"), animations: "disabled" });
+
+const sidebarIn = (page) =>
+  page.frameLocator("iframe.webview").first().frameLocator("iframe#active-frame");
+const composerIn = (sidebar) => sidebar.locator('[data-testid="composer-editor"]');
+async function openSidebar(page) {
+  await page.getByText("VS3 Code: Ready", { exact: false }).first().waitFor({ timeout: 35_000 });
+  await runCommandPalette(page, "VS3 Code: Open Agent", ["Terminal", "Beside", "Editor Tab"]);
+  const sidebar = sidebarIn(page);
+  await sidebar.locator("[data-vs3-sidebar-header]").waitFor({ timeout: 30_000 });
+  return sidebar;
+}
+async function resizeSidebar(page, width) {
+  const part = page.locator(".part.auxiliarybar").first();
+  const rect = await part.boundingBox();
+  NodeAssert.ok(rect);
+  const sash = await page.locator(".monaco-sash.vertical").evaluateAll(
+    (sashes, boundary) =>
+      sashes
+        .map((sash) => sash.getBoundingClientRect())
+        .filter((box) => box.height > 100 && Math.abs(box.x + box.width / 2 - boundary) <= 6)
+        .map(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 })),
+    rect.x,
+  );
+  NodeAssert.ok(sash.length, "native Secondary Side Bar sash");
+  await page.mouse.move(sash[0].x, sash[0].y);
+  await page.mouse.down();
+  await page.mouse.move(sash[0].x + rect.width - width, sash[0].y, { steps: 6 });
+  await page.mouse.up();
+  const actual = await sidebarIn(page)
+    .locator("html")
+    .evaluate((html) => html.clientWidth);
+  NodeAssert.ok(Math.abs(actual - width) <= 4, `Requested ${width}px, received ${actual}px`);
+  return actual;
+}
+async function expectFileSetting(matches, label) {
+  const deadline = Date.now() + 10_000;
+  do {
+    if (matches()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  } while (Date.now() < deadline);
+  throw new Error(`The server did not persist ${label}`);
+}
+async function checkComposer(sidebar) {
+  const box = await sidebar.locator("[data-chat-composer-overlay]").evaluate((element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return { top, bottom, viewport: innerHeight };
+  });
+  NodeAssert.ok(box.top > 0 && Math.abs(box.viewport - box.bottom) <= 6, JSON.stringify(box));
+  await composerIn(sidebar).waitFor({ state: "visible" });
+}
+
+async function checkPicker(page, sidebar) {
+  const metrics = [];
+  const failures = [];
+  for (const height of [900, 590]) {
+    await page.setViewportSize({ width: 1440, height });
+    for (const width of [280, 300, 320, 400, 480, 600]) {
+      try {
+        await resizeSidebar(page, width);
+        await checkComposer(sidebar);
+        const trigger = sidebar.locator('[data-chat-provider-model-picker="true"]').first();
+        await trigger.press("Enter");
+        const popup = sidebar.locator("[data-vs3-model-picker]");
+        await popup.waitFor();
+        const bounds = await popup.evaluate((element) => {
+          const { top, right, bottom, left, width, height } = element.getBoundingClientRect();
+          const content = element.querySelector("[data-slot=popover-viewport]");
+          return {
+            top,
+            right,
+            bottom,
+            left,
+            width,
+            height,
+            viewportWidth: innerWidth,
+            viewportHeight: innerHeight,
+            clipped: content.scrollHeight - content.clientHeight,
+          };
+        });
+        NodeAssert.ok(
+          bounds.top >= -1 &&
+            bounds.left >= -1 &&
+            bounds.right <= bounds.viewportWidth + 1 &&
+            bounds.bottom <= bounds.viewportHeight + 1 &&
+            bounds.clipped <= 2,
+          JSON.stringify(bounds),
+        );
+        const search = popup.getByRole("combobox");
+        await search.waitFor();
+        const replay = popup.getByRole("button", { name: /Replay fixture/ });
+        await replay.click();
+        await search.fill("Multi turn");
+        await popup.getByRole("option", { name: /Multi turn/ }).waitFor();
+        await search.press("Enter");
+        await trigger.filter({ hasText: "Multi turn" }).waitFor();
+        if (!(await popup.isVisible())) await trigger.press("Enter");
+        await search.fill("");
+        const antigravity = popup.getByRole("button", { name: /Antigravity/ });
+        await antigravity.click();
+        await search.fill("Gemini Test High");
+        const result = popup.getByRole("option", { name: /Gemini Test High/ });
+        await result.waitFor();
+        if (width === 400 && height === 900) {
+          const addFavorite = result.locator('button[aria-label="Add to favorites"]');
+          await addFavorite.click();
+          const removeFavorite = result.locator('button[aria-label="Remove from favorites"]');
+          await removeFavorite.waitFor();
+          await search.fill("");
+          await popup.getByRole("button", { name: "Favorites", exact: true }).click();
+          await result.waitFor();
+          await removeFavorite.click();
+          await search.fill("Gemini Test High");
+        }
+        await result.waitFor();
+        if ((await result.getAttribute("data-highlighted")) === null)
+          await search.press("ArrowDown");
+        await result.and(popup.locator("[data-highlighted]")).waitFor();
+        if (width === 400 && height === 900) await screenshot(page, "06-model-search");
+        await search.press("Enter");
+        const effort = popup.locator("[data-model-picker-effort]");
+        await effort.locator("[data-effort-row]").first().waitFor();
+        const high = effort.locator('[data-effort-level="High"]');
+        const low = effort.locator('[data-effort-level="Low"]');
+        const unselected = (await high.getAttribute("aria-checked")) === "true" ? low : high;
+        await unselected.click();
+        if (!(await popup.isVisible())) await trigger.press("Enter");
+        if (width === 400 && height === 900) await screenshot(page, "07-reasoning-effort");
+        const permissions = popup.getByRole("button", { name: /^Permissions:/ });
+        if (await permissions.count()) await permissions.waitFor({ state: "visible" });
+        if ([300, 400, 600].includes(width) && height === 900) {
+          await search.fill("");
+          await screenshot(page, `model-picker-${width}px`);
+        }
+        await search.focus();
+        await search.press("Escape");
+        await popup.waitFor({ state: "hidden" });
+        await trigger.and(sidebar.locator(":focus")).waitFor();
+        await checkComposer(sidebar);
+        metrics.push({ requestedWidth: width, requestedHeight: height, ...bounds });
+        console.log(`[m611-e2e] Picker passed at ${width}px, workbench height ${height}px`);
+      } catch (error) {
+        failures.push(new Error(`Picker failed at ${width}px × ${height}px`, { cause: error }));
+        await screenshot(page, `picker-failure-${width}px-${height}px`);
+        await page.keyboard.press("Escape");
+      }
+    }
+  }
+  await NodeFSP.writeFile(
+    NodePath.join(evidenceDir, "picker-viewport-metrics.json"),
+    JSON.stringify(metrics, null, 2),
+  );
+  if (failures.length) throw new AggregateError(failures, "Responsive picker checks");
+}
+
+async function selectModel(sidebar, name) {
+  const picker = sidebar.locator('[data-chat-provider-model-picker="true"]').first();
+  await picker.click();
+  const search = sidebar.getByRole("combobox").last();
+  await search.fill(name);
+  await search.press("Enter");
+  await picker.filter({ hasText: name }).waitFor();
+  await picker.press("Escape");
+}
+
+async function verifyFreshInstall() {
+  install(vsixPath);
+  for (const [theme, file] of [
+    ["Light Modern", "14-light-theme"],
+    ["Dark Modern", "15-dark-theme"],
+    ["Default High Contrast", "16-high-contrast"],
+  ]) {
+    await writeUserSettings(theme);
+    const session = await launchInstalledVsCode({
+      targetWorkspace: workspaceDir,
+      disableTrust: true,
+    });
+    try {
+      const sidebar = await openSidebar(session.page);
+      await checkComposer(sidebar);
+      const html = sidebar.locator("html");
+      if (theme === "Default High Contrast") await sidebar.locator("html.vs3-hc").waitFor();
+      const colors = await html.evaluate(() => {
+        const style = getComputedStyle(document.body);
+        return {
+          sidebar: style.getPropertyValue("--vscode-sideBar-background").trim(),
+          canvas: style.getPropertyValue("--background").trim(),
+        };
+      });
+      NodeAssert.ok(colors.sidebar, "VS Code supplied a sidebar color");
+      NodeAssert.equal(colors.canvas, colors.sidebar);
+      await screenshot(session.page, file);
+    } finally {
+      await closeVsCode(session);
+    }
+  }
+  const restricted = await launchInstalledVsCode({
+    targetWorkspace: untrustedWorkspaceDir,
+    disableTrust: false,
+  });
+  try {
+    await restricted.page
+      .getByText("VS3 Code: Restricted", { exact: false })
+      .first()
+      .waitFor({ timeout: 30_000 });
+    await screenshot(restricted.page, "restricted-mode");
+  } finally {
+    await closeVsCode(restricted);
+  }
+  console.log(
+    "[m611-e2e] Fresh VSIX install, Light/Dark/High Contrast, and Restricted Mode passed",
+  );
+}
+
+if (process.env.VS3CODE_E2E_CLEAN === "1") {
+  try {
+    await verifyFreshInstall();
+  } finally {
+    NodeFS.rmSync(tempRoot, { recursive: true, force: true });
+  }
+  process.exit(0);
+}
+
+const verificationFailures = [];
 try {
+  // Start the previous installed extension, complete a free fixture turn and retain its data.
+  console.log("[m611-e2e] Installing Alpha 2 and seeding the isolated replay fixture");
+  install(previousVsixPath);
+  const originalSettings = JSON.parse(await NodeFSP.readFile(serverSettingsPath, "utf8"));
+  await NodeFSP.writeFile(
+    serverSettingsPath,
+    JSON.stringify({
+      ...originalSettings,
+      providerInstances: { ...originalSettings.providerInstances, replayFixture: replayInstance },
+      defaultModelSelection: { provider: "replayFixture", model: "multi-turn" },
+    }),
+  );
+  const before = await launchInstalledVsCode({
+    targetWorkspace: workspaceDir,
+    openFile: sampleFile,
+    disableTrust: true,
+  });
+  try {
+    const sidebar = await openSidebar(before.page);
+    console.log("[m611-e2e] Alpha 2 sidebar ready");
+    await sidebar
+      .locator('[data-chat-provider-model-picker="true"]')
+      .first()
+      .waitFor({ timeout: 32_000 });
+    const composer = composerIn(sidebar);
+    await selectModel(sidebar, "Multi turn");
+    if (!(await composer.isVisible()))
+      await sidebar.getByRole("button", { name: "Expand composer" }).click();
+    await composer.fill(testConversation);
+    await composer.press("Enter");
+    await sidebar
+      .getByText(/first fixture turn complete/i)
+      .last()
+      .waitFor({ timeout: 35_000 });
+    await sidebar.locator('[data-chat-provider-model-picker="true"]').first().click();
+    await sidebar.getByRole("combobox").last().waitFor();
+    await screenshot(before.page, "alpha2-model-picker");
+    await before.page.keyboard.press("Escape");
+  } catch (error) {
+    await screenshot(before.page, "alpha2-fixture-failure").catch(() => undefined);
+    throw error;
+  } finally {
+    await closeVsCode(before);
+  }
+  install(vsixPath);
+  const installed = runVsCodeCli([
+    "--user-data-dir",
+    profileDir,
+    "--extensions-dir",
+    extensionsDir,
+    "--list-extensions",
+    "--show-versions",
+  ]);
+  NodeAssert.match(installed, /kubasforever\.vs3-code@0\.1\.0-alpha\.3/);
+  const savedSettings = JSON.parse(await NodeFSP.readFile(serverSettingsPath, "utf8"));
+  await NodeFSP.writeFile(
+    serverSettingsPath,
+    JSON.stringify({
+      ...savedSettings,
+      providerInstances: {
+        ...savedSettings.providerInstances,
+        replayFixture: { ...replayInstance, enabled: false },
+      },
+    }),
+  );
   // 2. Trusted launch with Explorer (left), hello.ts (center), VS3 Code Secondary Side Bar (right).
-  console.log("[m61-e2e] Launching installed alpha.2 in trusted workspace...");
+  console.log("[m611-e2e] Launching installed alpha.3 in trusted workspace...");
   const session1 = await launchInstalledVsCode({
     targetWorkspace: workspaceDir,
     openFile: sampleFile,
@@ -279,6 +581,23 @@ try {
       .first()
       .waitFor({ state: "visible", timeout: 25_000 });
 
+    await sidebarFrame.getByText(testConversation, { exact: true }).last().waitFor();
+    await screenshot(session1.page, "02-completed-conversation");
+    await sidebarFrame.locator('[data-vs3-action="overflow-menu"]').click();
+    await sidebarFrame.getByRole("menuitem", { name: "Archive" }).waitFor();
+    await screenshot(session1.page, "11-persisted-conversation-menu");
+    await session1.page.keyboard.press("Escape");
+    await sidebarFrame.locator('[data-vs3-action="new-conversation"]').click();
+    await resizeSidebar(session1.page, 300);
+    await checkComposer(sidebarFrame);
+    const setup = await sidebarFrame.locator("[data-chat-provider-unavailable]").boundingBox();
+    const attach = await sidebarFrame.locator("[data-composer-attach]").boundingBox();
+    NodeAssert.ok(
+      setup && attach && attach.x + attach.width <= setup.x,
+      "setup must clear attachment",
+    );
+    await screenshot(session1.page, "08-zero-provider");
+
     // Check zero horizontal overflow in right sidebar.
     const hasHorizontalOverflow = await sidebarFrame.locator("html").evaluate((el) => {
       return el.scrollWidth > el.clientWidth + 2;
@@ -293,7 +612,7 @@ try {
       path: NodePath.join(evidenceDir, "01-default-workbench.png"),
     });
     console.log(
-      "[m61-e2e] 01-default-workbench.png captured (Explorer + Editor + Secondary Side Bar)",
+      "[m611-e2e] 01-default-workbench.png captured (Explorer + Editor + Secondary Side Bar)",
     );
 
     // Open overflow menu and capture screenshot.
@@ -304,7 +623,7 @@ try {
     await session1.page.screenshot({
       path: NodePath.join(evidenceDir, "02-overflow-menu.png"),
     });
-    console.log("[m61-e2e] 02-overflow-menu.png captured");
+    console.log("[m611-e2e] 02-overflow-menu.png captured");
 
     // Click Settings in overflow menu -> opens dedicated central VS3 Code Settings editor tab!
     await sidebarFrame.locator('[data-vs3-menu-item="settings"]').click();
@@ -331,22 +650,79 @@ try {
     await session1.page.screenshot({
       path: NodePath.join(evidenceDir, "03-settings-and-sidebar.png"),
     });
-    console.log("[m61-e2e] 03-settings-and-sidebar.png captured (Settings center + Chat right)");
+    console.log("[m611-e2e] 03-settings-and-sidebar.png captured (Settings center + Chat right)");
 
-    // Toggle Conversation History drawer inside right sidebar.
+    console.log(
+      "[m611-e2e] Settings session",
+      await settingsFrame.locator("body").evaluate(() =>
+        fetch("https://vs3.vscode.invalid/api/auth/session")
+          .then((response) => response.json())
+          .then(({ auth, permissions }) => ({ policy: auth.policy, permissions })),
+      ),
+    );
+    await settingsFrame.getByText("Providers", { exact: true }).first().click();
+    await settingsFrame.getByText("Add provider", { exact: false }).first().waitFor();
+    NodeAssert.equal(
+      await settingsFrame.getByText("Limited permissions", { exact: true }).count(),
+      0,
+    );
+    await screenshot(session1.page, "09-provider-settings");
+    // The pinned first-class driver is normally disabled until the owner enables it.
+    await settingsFrame
+      .getByRole("button", { name: /Add provider/i })
+      .first()
+      .click();
+    const wizard = settingsFrame.getByRole("dialog", { name: "Add provider", exact: true });
+    const antigravityChoice = wizard.getByText("Antigravity", { exact: true });
+    if (!(await antigravityChoice.isVisible())) {
+      await wizard.getByRole("button", { name: "Show more" }).click();
+    }
+    await antigravityChoice.click();
+    await wizard.getByRole("button", { name: "Next", exact: true }).click();
+    await wizard.getByLabel("Instance ID").fill("antigravityFixture");
+    await wizard.getByRole("button", { name: "Next", exact: true }).click();
+    await wizard.getByRole("textbox", { name: "Binary path", exact: true }).fill(fixtureBinary);
+    await wizard.getByRole("button", { name: "Add instance", exact: true }).click();
+    await expectFileSetting(() => {
+      const fixture = JSON.parse(NodeFS.readFileSync(serverSettingsPath, "utf8")).providerInstances
+        ?.antigravityFixture;
+      return (
+        fixture?.driver === "antigravity" &&
+        fixture.enabled === true &&
+        fixture.config?.binaryPath === fixtureBinary
+      );
+    }, "new Antigravity instance and binary path");
+    await wizard.waitFor({ state: "hidden" });
+    await settingsFrame.getByRole("button", { name: /Refresh provider status/i }).click();
+    await settingsFrame
+      .locator("[data-provider-detail]")
+      .getByText(/^Authenticated(?: · .*)?$/)
+      .first()
+      .waitFor({ timeout: 35_000 });
+    console.log(
+      "[m611-e2e] Persisted Antigravity instance became ready through the pinned ACP adapter",
+    );
+    await screenshot(session1.page, "10-antigravity");
+    await screenshot(session1.page, "13-settings-and-sidebar");
+    await settingsFrame.getByRole("switch", { name: "Enable Replay fixture", exact: true }).click();
+    await expectFileSetting(
+      () =>
+        JSON.parse(NodeFS.readFileSync(serverSettingsPath, "utf8")).providerInstances?.replayFixture
+          ?.enabled === true,
+      "second provider enablement",
+    );
+
     await sidebarFrame.locator('[data-vs3-action="history"]').click();
-    await session1.page.waitForTimeout(400);
-    await session1.page.screenshot({
-      path: NodePath.join(evidenceDir, "04-history-drawer.png"),
-    });
-    // Close drawer back to conversation.
+    const historySearch = sidebarFrame.getByRole("combobox", { name: "Search threads" });
+    await historySearch.waitFor();
+    await screenshot(session1.page, "04-history-drawer");
+    await historySearch.fill(testConversation);
+    await sidebarFrame.getByText(testConversation, { exact: true }).last().click();
     await sidebarFrame
-      .locator('[data-vs3-action="history"]')
-      .click()
-      .catch(async () => {
-        await session1.page.keyboard.press("Escape");
-      });
-    console.log("[m61-e2e] 04-history-drawer.png captured");
+      .getByText(/first fixture turn complete/i)
+      .last()
+      .waitFor();
+    console.log("[m611-e2e] History search reopened the conversation created in Alpha 2");
 
     // Click + New conversation in right sidebar.
     await sidebarFrame.locator('[data-vs3-action="new-conversation"]').click();
@@ -357,18 +733,58 @@ try {
     await session1.page.screenshot({
       path: NodePath.join(evidenceDir, "05-new-conversation.png"),
     });
-    console.log("[m61-e2e] 05-new-conversation.png captured");
+    console.log("[m611-e2e] 05-new-conversation.png captured");
+
+    try {
+      await checkPicker(session1.page, sidebarFrame);
+      console.log("[m611-e2e] Picker passed 12 workbench width and height combinations");
+    } catch (error) {
+      verificationFailures.push(error);
+    }
+    try {
+      await selectModel(sidebarFrame, "Write approval");
+      await sidebarFrame.locator('[data-chat-provider-model-picker="true"]').first().press("Enter");
+      await sidebarFrame
+        .locator("[data-vs3-model-picker]")
+        .getByRole("button", { name: /^Permissions:/ })
+        .click();
+      await sidebarFrame.getByRole("menuitemradio", { name: "Supervised", exact: true }).click();
+      await session1.page.keyboard.press("Escape");
+      const composer = composerIn(sidebarFrame);
+      await composer.fill("Show the fixture write approval");
+      await composer.press("Enter");
+      await sidebarFrame.getByText("Show the fixture write approval", { exact: true }).waitFor();
+      const approve = sidebarFrame.getByRole("button", { name: "Approve", exact: true }).first();
+      await approve.waitFor({ timeout: 25_000 });
+      await checkComposer(sidebarFrame);
+      await screenshot(session1.page, "approval-pending");
+      await approve.click();
+      await sidebarFrame
+        .getByText("Created the requested probe file.", { exact: true })
+        .last()
+        .waitFor({ timeout: 25_000 });
+    } catch (error) {
+      verificationFailures.push(new Error("Installed approval flow", { cause: error }));
+    }
+
+    await session1.page.locator(".tab").filter({ hasText: "hello.ts" }).first().click();
+    await runCommandPalette(session1.page, "VS3 Code: Add Current File to Context");
+    await sidebarFrame.getByText("hello.ts", { exact: false }).first().waitFor();
+    await screenshot(session1.page, "editor-context");
 
     NodeAssert.ok(
       NodeFS.existsSync(NodePath.join(stateDir, "userdata", "statev2.sqlite")),
       "Expected isolated userdata/statev2.sqlite to exist",
     );
+  } catch (error) {
+    await screenshot(session1.page, "failure").catch(() => undefined);
+    throw error;
   } finally {
     await closeVsCode(session1);
   }
 
   // 3. Light theme + restart persistence check.
-  console.log("[m61-e2e] Testing Light theme + restart persistence...");
+  console.log("[m611-e2e] Testing Light theme + restart persistence...");
   await writeUserSettings("Light Modern");
   const session2 = await launchInstalledVsCode({
     targetWorkspace: workspaceDir,
@@ -390,13 +806,28 @@ try {
     await session2.page.screenshot({
       path: NodePath.join(evidenceDir, "06-light-theme.png"),
     });
-    console.log("[m61-e2e] 06-light-theme.png captured + restart persistence PASS");
+    await runCommandPalette(session2.page, "VS3 Code: Open Settings");
+    const settings = session2.page
+      .frameLocator("iframe.webview")
+      .nth(1)
+      .frameLocator("iframe#active-frame");
+    await settings.getByText("Providers", { exact: true }).first().click();
+    await settings
+      .getByRole("switch", { name: "Enable Antigravity" })
+      .filter({ visible: true })
+      .waitFor();
+    await expectFileSetting(() => {
+      const fixture = JSON.parse(NodeFS.readFileSync(serverSettingsPath, "utf8")).providerInstances
+        ?.antigravityFixture;
+      return fixture?.enabled === true && fixture.config?.binaryPath === fixtureBinary;
+    }, "Antigravity configuration after restart");
+    console.log("[m611-e2e] Light theme and provider settings restart persistence passed");
   } finally {
     await closeVsCode(session2);
   }
 
   // 4. Restricted Mode in untrusted workspace.
-  console.log("[m61-e2e] Testing Restricted Mode...");
+  console.log("[m611-e2e] Testing Restricted Mode...");
   await writeUserSettings("Dark Modern");
   const session3 = await launchInstalledVsCode({
     targetWorkspace: untrustedWorkspaceDir,
@@ -407,13 +838,13 @@ try {
       .getByText("VS3 Code: Restricted", { exact: false })
       .first()
       .waitFor({ timeout: 30_000 });
-    console.log("[m61-e2e] Restricted Mode PASS");
+    console.log("[m611-e2e] Restricted Mode PASS");
   } finally {
     await closeVsCode(session3);
   }
 
   // 5. Clean uninstall.
-  console.log("[m61-e2e] Testing clean uninstall...");
+  console.log("[m611-e2e] Testing clean uninstall...");
   runVsCodeCli([
     "--user-data-dir",
     profileDir,
@@ -433,7 +864,10 @@ try {
     !afterUninstall.includes("kubasforever.vs3-code"),
     "Extension must be removed after uninstall",
   );
-  console.log("[m61-e2e] ALL M6.1 CLEAN-INSTALL, UPGRADE, SIDEBAR & SETTINGS CHECKS PASSED!");
+  if (verificationFailures.length) throw new AggregateError(verificationFailures);
+  console.log(
+    "[m611-e2e] Installed upgrade, responsive picker, approvals, and Settings checks passed",
+  );
 } finally {
   NodeFS.rmSync(tempRoot, { recursive: true, force: true });
 }

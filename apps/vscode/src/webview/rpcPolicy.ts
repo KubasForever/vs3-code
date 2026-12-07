@@ -1,17 +1,27 @@
 import {
+  AuthProvidersManageScope,
+  type AuthSessionState,
+  type AuthEnvironmentScope,
+  type ProviderInstanceConfig,
+  type ProviderInstanceMutation,
   ORCHESTRATION_V2_WS_METHODS as ORCH,
   WS_METHODS as WS,
   type OrchestrationV2Command,
   type OrchestrationV2ShellStreamItem,
   ProjectId,
+  PROVIDER_DISPLAY_NAMES,
   type ExecutionEnvironmentDescriptor,
   type ThreadId,
 } from "@t3tools/contracts";
 import {
+  AntigravitySettings,
   DEFAULT_SERVER_SETTINGS,
+  type ServerSettingsPatch,
+  requiredScopesForServerSettingsPatch,
   resolveProviderInstanceEnabled,
   type ServerSettings,
 } from "@t3tools/contracts/settings";
+import * as Schema from "effect/Schema";
 
 export const PANEL_RPC_METHODS = [
   WS.serverProbe,
@@ -19,6 +29,8 @@ export const PANEL_RPC_METHODS = [
   WS.subscribeServerConfig,
   WS.subscribeServerLifecycle,
   WS.serverRefreshProviders,
+  WS.subscribeVcsBranch,
+  WS.vcsRefreshBranch,
   ORCH.subscribeShell,
   ORCH.subscribeThread,
   ORCH.getThreadProjection,
@@ -30,13 +42,111 @@ export const PANEL_RPC_METHODS = [
 
 export const PANEL_SCOPES = ["orchestration:read", "orchestration:operate"] as const;
 
+export const PROVIDER_SETUP_RPC_METHODS = [
+  WS.providerAuthSubscribe,
+  WS.providerAuthStart,
+  WS.providerAuthCancel,
+  WS.providerAuthLogout,
+  WS.providerAuthRespond,
+  WS.providerInstallSubscribe,
+  WS.providerInstallStart,
+  WS.providerInstallCancel,
+  WS.providerInstallRemove,
+] as const;
+
 export const SETTINGS_RPC_METHODS = [
   ...PANEL_RPC_METHODS,
   WS.serverUpdateSettings,
   WS.serverUpsertKeybinding,
+  ...PROVIDER_SETUP_RPC_METHODS,
 ] as const;
 
-export const SETTINGS_SCOPES = [...PANEL_SCOPES, "settings:write"] as const;
+export function panelScopes(
+  session: AuthSessionState | null,
+  trustedLocalSettings: boolean,
+): readonly AuthEnvironmentScope[] {
+  if (!session?.authenticated) return [];
+  const allowed: readonly AuthEnvironmentScope[] = [
+    ...PANEL_SCOPES,
+    ...(trustedLocalSettings && session.auth.policy === "desktop-managed-local"
+      ? (["settings:write", AuthProvidersManageScope] as const)
+      : []),
+  ];
+  return allowed.filter(
+    (scope) => (session.permissions ?? session.scopes)?.includes(scope) === true,
+  );
+}
+
+const SETTINGS_KEYS = new Set([
+  "backgroundActivity",
+  "defaultModelSelection",
+  "textGenerationModelSelection",
+  "favorites",
+  "providerModelPreferences",
+  "setModelFavorites",
+  "setModelsHidden",
+  "setProviderModelOrder",
+  "migrateModelPreferences",
+  "compactIdleThreads",
+  "idleCompaction",
+]);
+
+export function panelSettingsScopes(
+  patch: ServerSettingsPatch,
+  mutation: ProviderInstanceMutation | undefined,
+): readonly AuthEnvironmentScope[] | null {
+  const keys = Object.keys(patch);
+  if (!keys.every((key) => SETTINGS_KEYS.has(key))) return null;
+  if (mutation === undefined) return requiredScopesForServerSettingsPatch(patch);
+  if (keys.length === 0) return [AuthProvidersManageScope];
+  return [...requiredScopesForServerSettingsPatch(patch), AuthProvidersManageScope];
+}
+
+const decodeAntigravityConfig = Schema.decodeUnknownOption(AntigravitySettings);
+
+export function isSupportedProviderMutation(mutation: ProviderInstanceMutation): boolean {
+  if (mutation.operation === "remove") return true;
+  const { config, driver, environment } = mutation.instance;
+  return (
+    Object.hasOwn(PROVIDER_DISPLAY_NAMES, driver) &&
+    environment === undefined &&
+    (config === undefined ||
+      (driver === "antigravity" &&
+        decodeAntigravityConfig(config, { onExcessProperty: "error" })._tag === "Some" &&
+        (!Object.hasOwn(config as object, "apiKey") ||
+          typeof (config as { apiKey?: unknown }).apiKey === "string")))
+  );
+}
+
+function publicProviderInstance(instance: ProviderInstanceConfig, settingsEditor: boolean) {
+  const antigravity =
+    settingsEditor && instance.driver === "antigravity"
+      ? decodeAntigravityConfig(instance.config ?? {})
+      : null;
+  return {
+    driver: instance.driver,
+    displayName: instance.displayName,
+    enabled: resolveProviderInstanceEnabled(instance),
+    ...(settingsEditor && instance.accentColor !== undefined
+      ? { accentColor: instance.accentColor }
+      : {}),
+    ...(settingsEditor && instance.usageAccess !== undefined
+      ? { usageAccess: instance.usageAccess }
+      : {}),
+    ...(antigravity?._tag === "Some"
+      ? {
+          config: {
+            authMethod: antigravity.value.authMethod,
+            binaryPath: antigravity.value.binaryPath,
+            gcpProject: antigravity.value.gcpProject,
+            gcpLocation: antigravity.value.gcpLocation,
+            customModels: antigravity.value.customModels,
+            ...(antigravity.value.apiKey ? { apiKey: "••••••" } : {}),
+          },
+        }
+      : {}),
+  };
+}
 
 export function isConversationCommand(command: OrchestrationV2Command): boolean {
   switch (command.type) {
@@ -149,18 +259,21 @@ export function scopeShellStream(
 export function publicSettings(
   settings: ServerSettings,
   permitsProject: (id: ProjectId) => boolean,
+  settingsEditor = false,
 ): ServerSettings {
   return {
     ...DEFAULT_SERVER_SETTINGS,
     defaultModelSelection: settings.defaultModelSelection,
+    backgroundActivity: settings.backgroundActivity,
+    compactIdleThreads: settings.compactIdleThreads,
+    ...(settings.idleCompaction === undefined ? {} : { idleCompaction: settings.idleCompaction }),
+    favorites: settings.favorites,
+    providerModelPreferences: settings.providerModelPreferences,
+    textGenerationModelSelection: settings.textGenerationModelSelection,
     providerInstances: Object.fromEntries(
       Object.entries(settings.providerInstances).map(([id, instance]) => [
         id,
-        {
-          driver: instance.driver,
-          displayName: instance.displayName,
-          enabled: resolveProviderInstanceEnabled(instance),
-        },
+        publicProviderInstance(instance, settingsEditor),
       ]),
     ),
     projectSettingsOverrides: Object.fromEntries(
@@ -185,5 +298,13 @@ export function panelDescriptor(
   environment: ExecutionEnvironmentDescriptor,
 ): ExecutionEnvironmentDescriptor {
   // postMessage uses Effect's single-chunk acknowledgement, separate from the server socket.
-  return { ...environment, capabilities: { ...environment.capabilities, wsAckWindow: 1 } };
+  return {
+    ...environment,
+    capabilities: {
+      ...environment.capabilities,
+      wsAckWindow: 1,
+      projectProviderInstanceOverrides: false,
+      secretSourceCheck: false,
+    },
+  };
 }

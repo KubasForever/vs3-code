@@ -4,7 +4,6 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ArchiveIcon,
   CopyIcon,
-  GitForkIcon,
   HistoryIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -85,7 +84,7 @@ export const Vs3SidebarHeader = memo(function Vs3SidebarHeader({
   };
 
   return (
-    <div data-vs3-sidebar-header="" className="flex h-9 w-full min-w-0 items-center gap-1 px-1.5">
+    <div data-vs3-sidebar-header="" className="flex h-8 w-full min-w-0 items-center gap-0.5 px-1">
       <SharedTooltipTrigger
         render={
           <Button
@@ -122,7 +121,7 @@ export const Vs3SidebarHeader = memo(function Vs3SidebarHeader({
         <SearchIcon className="size-3.5" />
       </SharedTooltipTrigger>
 
-      <div className="min-w-0 flex-1 px-1">
+      <div className="min-w-0 flex-1 px-0.5">
         {renamingValue !== null ? (
           <input
             autoFocus
@@ -188,14 +187,6 @@ export const Vs3SidebarHeader = memo(function Vs3SidebarHeader({
               <MenuItem onClick={handleCopy}>
                 <CopyIcon className="size-3.5" />
                 Copy
-              </MenuItem>
-              <MenuItem
-                onClick={() => {
-                  onNewConversation();
-                }}
-              >
-                <GitForkIcon className="size-3.5" />
-                New Branch Thread
               </MenuItem>
               <MenuSeparator />
             </>
