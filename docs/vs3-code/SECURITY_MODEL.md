@@ -88,3 +88,11 @@ Declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited" } }` 
 - **`SecretStorageAdapter.ts` + `Redactor.ts`:** Stores all server secrets and bearer/DPoP credentials solely in `vscode.SecretStorage`; registers every secret in `SecretRedactor` so `OutputLogger` redacts them before writing to the `VS3 Code` OutputChannel.
 - **`TrustGuard.ts`:** Blocks managed server startup, workspace writes, and privileged RPCs (`clientRpcRequiredScopes`) in Restricted Mode, virtual workspaces, and empty windows; handles `onDidGrantWorkspaceTrust` transitions safely.
 - **Verified Rejections (Integration Tests):** Missing credentials (`401` on WS, `authenticated: false` on `/api/auth/session`), invalid bootstrap/bearer tokens (`401`), narrowed read-only scope (`["orchestration:read"]`) attempting `server.updateSettings`, and protocol mismatch (`426` on `?orchestrationProtocol=999`).
+
+---
+
+## 4. M1.1 & M2 Security Controls Added
+
+- **Lease-Supervised Shared Server (`server-supervisor.cjs`):** Zero network shutdown RPC; supervisor only terminates its own direct child `apps/server` when all verified client leases expire/exit. Corrupted/forged PID or lock files fail HMAC readiness proof and never grant ownership or signal unrelated processes.
+- **M2 Native Command Guards (`commands/index.ts`):** All 21 commands validate arguments, verify ready/non-stale state, enforce `TrustGuard` at the execution boundary (not just via `when` context keys), serialize concurrent mutations (`runExclusive`), require modal confirmation for `cancelActiveTurn` and `archiveThread`, and never expose secrets in tree labels, tooltips, or read-only detail documents.
+- **Workspace Sync Boundaries (`WorkspaceSync.ts`):** Untrusted and virtual workspaces never associate or register projects; removing a workspace folder never deletes server projects.

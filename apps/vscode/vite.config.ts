@@ -40,6 +40,7 @@ export default defineConfig({
       outExtensions: () => ({ js: ".cjs" }),
       entry: {
         extension: "src/extension.ts",
+        "server-supervisor": "src/server/serverSupervisor.ts",
       },
       deps: {
         neverBundle: (id) => isBuiltinOrVscode(id),

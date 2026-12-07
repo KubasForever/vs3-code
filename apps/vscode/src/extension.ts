@@ -1,6 +1,11 @@
 import * as NodePath from "node:path";
 
-import type { OrchestrationV2ThreadProjection, ServerConfig, ThreadId } from "@t3tools/contracts";
+import type {
+  OrchestrationV2ThreadProjection,
+  ProjectId,
+  ServerConfig,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as vscode from "vscode";
 
 import { SecretStorageAdapter } from "./auth/SecretStorageAdapter.ts";
@@ -22,6 +27,13 @@ import {
   type MultiWindowMode,
   type RunningServerInfo,
 } from "./server/ServerManager.ts";
+import type { CheckpointViewModel, ThreadViewModel } from "./state/OrchestrationProjection.ts";
+import { SubscriptionCoordinator } from "./state/SubscriptionCoordinator.ts";
+import { ViewStateStore, type EnvironmentSummary } from "./state/ViewStateStore.ts";
+import { CheckpointsTreeProvider } from "./views/checkpoints/CheckpointsTreeProvider.ts";
+import { EnvironmentsTreeProvider } from "./views/environments/EnvironmentsTreeProvider.ts";
+import { ThreadsTreeProvider } from "./views/threads/ThreadsTreeProvider.ts";
+import { WorkspaceSync } from "./workspace/WorkspaceSync.ts";
 
 export interface Vs3CodeExtensionApi {
   readonly getStatus: () => ExtensionStatusState;
@@ -32,10 +44,18 @@ export interface Vs3CodeExtensionApi {
   readonly stopServer: () => Promise<void>;
   readonly restartServer: () => Promise<RunningServerInfo>;
   readonly getServerConfig: () => Promise<ServerConfig>;
+  readonly disconnectClient: () => Promise<void>;
   readonly reconnectClient: () => Promise<ServerConfig>;
   readonly getThreadProjection: (threadId: ThreadId) => Promise<OrchestrationV2ThreadProjection>;
   readonly runReplaySessionProof: (workspaceRoot?: string) => Promise<ReplaySessionProofResult>;
   readonly getSanitizedLogs: () => ReadonlyArray<string>;
+  // M2 native sidebar & workspace inspection helpers
+  readonly getEnvironmentsViewItems: () => ReadonlyArray<EnvironmentSummary>;
+  readonly getThreadsViewItems: () => ReadonlyArray<ThreadViewModel>;
+  readonly getCheckpointsViewItems: () => ReadonlyArray<CheckpointViewModel>;
+  readonly getAssociatedProjectIds: () => ReadonlyArray<ProjectId>;
+  readonly refreshCheckpoints: () => Promise<void>;
+  readonly flushViewState: () => void;
 }
 
 let activeController: { dispose(): Promise<void> } | null = null;
@@ -69,6 +89,53 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
   });
 
   const clientRuntime = new VsCodeClientRuntime(secrets, redactor, trustGuard, logger);
+  const viewStore = new ViewStateStore();
+  const workspaceSync = new WorkspaceSync(
+    {
+      getWorkspaceFolders: readWorkspaceFolders,
+      onDidChangeWorkspaceFolders: (listener) =>
+        vscode.workspace.onDidChangeWorkspaceFolders(listener),
+    },
+    trustGuard,
+    logger,
+  );
+  const subscriptions = new SubscriptionCoordinator(
+    clientRuntime,
+    viewStore,
+    workspaceSync,
+    logger,
+  );
+
+  const environmentsView = new EnvironmentsTreeProvider(viewStore, workspaceSync);
+  const threadsView = new ThreadsTreeProvider(viewStore);
+  const checkpointsView = new CheckpointsTreeProvider(viewStore);
+
+  const environmentsTreeView = vscode.window.createTreeView("vs3code.environments", {
+    treeDataProvider: environmentsView,
+    showCollapseAll: true,
+  });
+  const threadsTreeView = vscode.window.createTreeView("vs3code.threads", {
+    treeDataProvider: threadsView,
+    showCollapseAll: true,
+  });
+  const checkpointsTreeView = vscode.window.createTreeView("vs3code.checkpoints", {
+    treeDataProvider: checkpointsView,
+  });
+
+  const updateContextKeys = () => {
+    void vscode.commands.executeCommand("setContext", "vs3code.restricted", !trustGuard.isTrusted);
+    void vscode.commands.executeCommand(
+      "setContext",
+      "vs3code.connected",
+      clientRuntime.state === "ready",
+    );
+    void vscode.commands.executeCommand(
+      "setContext",
+      "vs3code.hasWorkspace",
+      workspaceSync.snapshot.localFolders.length > 0,
+    );
+  };
+  updateContextKeys();
 
   let serverManager: ServerManager | null = null;
 
@@ -94,6 +161,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
       {
         stateDir,
         serverEntryPath,
+        supervisorEntryPath: NodePath.join(context.extensionPath, "dist", "server-supervisor.cjs"),
         multiWindowMode,
         nodeDiscovery: {
           configuredPath: cfg.get<string>("nodePath", ""),
@@ -122,7 +190,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
           statusBar.setState("Error", event.error);
           break;
         case "running":
-          // Never report Ready here; Ready is set only after authenticated client-runtime check succeeds.
           if (statusBar.state === "Starting") {
             statusBar.setState(
               "Connecting",
@@ -166,26 +233,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
         }
         break;
     }
+    updateContextKeys();
   });
 
   const startAll = async (): Promise<RunningServerInfo> => {
     trustGuard.assertCanStartManagedServer();
     const manager = ensureServerManager();
     const info = await manager.start();
-    await clientRuntime.connect(info);
+    const config = await clientRuntime.connect(info);
+    viewStore.upsertEnvironment({
+      environmentId: info.descriptor.environmentId,
+      label: info.descriptor.label || "VS3 Code Local Server",
+      kind: "local-managed",
+      connectionStatus: "ready",
+      serverVersion: config.environment.serverVersion ?? null,
+    });
     return info;
   };
 
   const stopAll = async (): Promise<void> => {
+    await subscriptions.stopShellSubscription();
     await clientRuntime.disconnect();
     if (serverManager) {
       await serverManager.stop();
     }
     statusBar.setState(trustGuard.isTrusted ? "Stopped" : "Restricted");
+    updateContextKeys();
   };
 
   const restartAll = async (): Promise<RunningServerInfo> => {
     trustGuard.assertCanStartManagedServer();
+    await subscriptions.stopShellSubscription();
     await clientRuntime.disconnect();
     const manager = ensureServerManager();
     const info = await manager.restart();
@@ -204,6 +282,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
 
   const trustSub = trustGuard.onDidChangeTrust((next) => {
     logger.info("TrustGuard", `Workspace trust changed: ${next.kind}`);
+    updateContextKeys();
     if (next.kind === "trusted-local" && statusBar.state === "Restricted") {
       statusBar.setState("Stopped", "Workspace trust granted.");
       const autoStart = vscode.workspace
@@ -217,6 +296,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     }
   });
 
+  const workspaceSub = workspaceSync.onDidChange(() => {
+    updateContextKeys();
+  });
+
   const commandDisposables = registerVs3Commands({
     startAll,
     stopAll,
@@ -226,11 +309,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     trustGuard,
     statusBar,
     logger,
+    viewStore,
+    workspaceSync,
+    subscriptions,
+    environmentsView,
+    threadsView,
+    checkpointsView,
+    threadsTreeView,
   });
 
   context.subscriptions.push(
     trustSub,
+    workspaceSub,
+    environmentsTreeView,
+    threadsTreeView,
+    checkpointsTreeView,
     ...commandDisposables,
+    { dispose: () => environmentsView.dispose() },
+    { dispose: () => threadsView.dispose() },
+    { dispose: () => checkpointsView.dispose() },
+    { dispose: () => workspaceSync.dispose() },
+    { dispose: () => viewStore.dispose() },
     { dispose: () => trustGuard.dispose() },
     { dispose: () => statusBar.dispose() },
     { dispose: () => logger.dispose() },
@@ -238,6 +337,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
 
   activeController = {
     dispose: async () => {
+      await subscriptions.dispose();
       await clientRuntime.dispose();
       if (serverManager) {
         await serverManager.dispose();
@@ -260,6 +360,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     stopServer: stopAll,
     restartServer: restartAll,
     getServerConfig: () => clientRuntime.getServerConfig(),
+    disconnectClient: () => clientRuntime.disconnect(),
     reconnectClient: () => clientRuntime.reconnect(),
     getThreadProjection: (threadId) => clientRuntime.getThreadProjection(threadId),
     runReplaySessionProof: async (workspaceRoot?: string) => {
@@ -279,13 +380,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
       if (!nodePath) {
         throw new Error("Node runtime executable path is unavailable for replay provider.");
       }
+      const existingProjectId = clientRuntime.activeEnvironmentId
+        ? workspaceSync.getPrimaryAssociation(clientRuntime.activeEnvironmentId)?.projectId
+        : undefined;
       return clientRuntime.runReplaySessionProof({
         workspaceRoot: root,
+        ...(existingProjectId ? { existingProjectId } : {}),
         nodePath,
         replayAgentScriptPath: replayScript,
       });
     },
     getSanitizedLogs: () => logger.getRecentEntries().map((e) => e.message),
+    getEnvironmentsViewItems: () => viewStore.getEnvironments(),
+    getThreadsViewItems: () => viewStore.getThreads({ includeArchived: true }),
+    getCheckpointsViewItems: () => viewStore.getCheckpoints(),
+    getAssociatedProjectIds: () => {
+      const envId = clientRuntime.activeEnvironmentId;
+      return envId ? Array.from(workspaceSync.getAssociatedProjectIds(envId)) : [];
+    },
+    refreshCheckpoints: async () => {
+      const envId = clientRuntime.activeEnvironmentId;
+      if (envId) {
+        await subscriptions.refreshAllCheckpoints(envId);
+        viewStore.flushNow();
+      }
+    },
+    flushViewState: () => viewStore.flushNow(),
   };
 }
 

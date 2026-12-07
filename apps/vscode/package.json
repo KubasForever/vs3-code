@@ -1,7 +1,7 @@
 {
   "name": "vs3-code",
   "displayName": "VS3 Code",
-  "version": "0.1.0-m1.0",
+  "version": "0.1.0-m2.0",
   "private": true,
   "description": "Unofficial open-source VS Code extension fork based on T3 Code for multi-agent orchestration.",
   "categories": [
@@ -42,21 +42,84 @@
     "vite-plus": "catalog:"
   },
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "vs3code",
+          "title": "VS3 Code",
+          "icon": "media/vs3code-activitybar.svg"
+        }
+      ]
+    },
+    "views": {
+      "vs3code": [
+        {
+          "id": "vs3code.environments",
+          "name": "Environments",
+          "contextualTitle": "VS3 Code Environments"
+        },
+        {
+          "id": "vs3code.threads",
+          "name": "Threads",
+          "contextualTitle": "VS3 Code Threads"
+        },
+        {
+          "id": "vs3code.checkpoints",
+          "name": "Checkpoints",
+          "contextualTitle": "VS3 Code Checkpoints"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "vs3code.environments",
+        "contents": "VS3 Code is in Restricted Mode. Trust this workspace to start the managed server and connect environments.\n[Show Diagnostics](command:vs3code.showDiagnostics)",
+        "when": "vs3code.restricted"
+      },
+      {
+        "view": "vs3code.environments",
+        "contents": "No VS3 Code environment connected.\n[Start Managed Server](command:vs3code.startServer)\n[Show Diagnostics](command:vs3code.showDiagnostics)",
+        "when": "!vs3code.restricted && !vs3code.connected"
+      },
+      {
+        "view": "vs3code.threads",
+        "contents": "VS3 Code is in Restricted Mode. Threads are unavailable until workspace trust is granted.",
+        "when": "vs3code.restricted"
+      },
+      {
+        "view": "vs3code.threads",
+        "contents": "Connect an environment to view and manage agent threads.\n[Start Managed Server](command:vs3code.startServer)",
+        "when": "!vs3code.restricted && !vs3code.connected"
+      },
+      {
+        "view": "vs3code.threads",
+        "contents": "No agent threads yet in this environment.\n[Create Thread](command:vs3code.createThread)",
+        "when": "vs3code.connected"
+      },
+      {
+        "view": "vs3code.checkpoints",
+        "contents": "No checkpoints discovered yet. Checkpoints appear automatically as agent turns complete.\n[Refresh Checkpoints](command:vs3code.refreshCheckpoints)",
+        "when": "vs3code.connected"
+      }
+    ],
     "commands": [
       {
         "command": "vs3code.startServer",
         "title": "Start Server",
-        "category": "VS3 Code"
+        "category": "VS3 Code",
+        "icon": "$(play)"
       },
       {
         "command": "vs3code.stopServer",
         "title": "Stop Server",
-        "category": "VS3 Code"
+        "category": "VS3 Code",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "vs3code.restartServer",
         "title": "Restart Server",
-        "category": "VS3 Code"
+        "category": "VS3 Code",
+        "icon": "$(debug-restart)"
       },
       {
         "command": "vs3code.showServerStatus",
@@ -72,8 +135,177 @@
         "command": "vs3code.runConnectionTest",
         "title": "Run Connection Test",
         "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.refreshEnvironments",
+        "title": "Refresh Environments",
+        "category": "VS3 Code",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "vs3code.connectEnvironment",
+        "title": "Connect / Reconnect Environment",
+        "category": "VS3 Code",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "vs3code.disconnectEnvironment",
+        "title": "Disconnect Environment",
+        "category": "VS3 Code",
+        "icon": "$(debug-disconnect)"
+      },
+      {
+        "command": "vs3code.registerCurrentWorkspace",
+        "title": "Register Current Workspace as Project",
+        "category": "VS3 Code",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "vs3code.openProject",
+        "title": "Open Project in VS Code",
+        "category": "VS3 Code",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "vs3code.refreshThreads",
+        "title": "Refresh Threads",
+        "category": "VS3 Code",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "vs3code.createThread",
+        "title": "Create Thread",
+        "category": "VS3 Code",
+        "icon": "$(add)"
+      },
+      {
+        "command": "vs3code.renameThread",
+        "title": "Rename Thread",
+        "category": "VS3 Code",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "vs3code.cancelActiveTurn",
+        "title": "Cancel Active Turn",
+        "category": "VS3 Code",
+        "icon": "$(stop-circle)"
+      },
+      {
+        "command": "vs3code.archiveThread",
+        "title": "Archive Thread",
+        "category": "VS3 Code",
+        "icon": "$(archive)"
+      },
+      {
+        "command": "vs3code.restoreThread",
+        "title": "Restore Thread",
+        "category": "VS3 Code",
+        "icon": "$(history)"
+      },
+      {
+        "command": "vs3code.revealWorkspaceThread",
+        "title": "Reveal Active Workspace Thread",
+        "category": "VS3 Code",
+        "icon": "$(target)"
+      },
+      {
+        "command": "vs3code.openThreadDetails",
+        "title": "Open Thread Details (Read-Only)",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.refreshCheckpoints",
+        "title": "Refresh Checkpoints",
+        "category": "VS3 Code",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "vs3code.openCheckpointDetails",
+        "title": "Open Checkpoint Details (Read-Only)",
+        "category": "VS3 Code"
       }
     ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "vs3code.registerCurrentWorkspace",
+          "when": "view == vs3code.environments && vs3code.connected && vs3code.hasWorkspace && !vs3code.restricted",
+          "group": "navigation"
+        },
+        {
+          "command": "vs3code.refreshEnvironments",
+          "when": "view == vs3code.environments",
+          "group": "navigation"
+        },
+        {
+          "command": "vs3code.createThread",
+          "when": "view == vs3code.threads && vs3code.connected && !vs3code.restricted",
+          "group": "navigation"
+        },
+        {
+          "command": "vs3code.revealWorkspaceThread",
+          "when": "view == vs3code.threads && vs3code.connected && vs3code.hasWorkspace",
+          "group": "navigation"
+        },
+        {
+          "command": "vs3code.refreshThreads",
+          "when": "view == vs3code.threads",
+          "group": "navigation"
+        },
+        {
+          "command": "vs3code.refreshCheckpoints",
+          "when": "view == vs3code.checkpoints",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "vs3code.connectEnvironment",
+          "when": "view == vs3code.environments && viewItem == vs3code.environment.disconnected && !vs3code.restricted",
+          "group": "inline"
+        },
+        {
+          "command": "vs3code.disconnectEnvironment",
+          "when": "view == vs3code.environments && viewItem == vs3code.environment.connected",
+          "group": "inline"
+        },
+        {
+          "command": "vs3code.openProject",
+          "when": "view == vs3code.environments && (viewItem == vs3code.project || viewItem == vs3code.project.active)",
+          "group": "inline"
+        },
+        {
+          "command": "vs3code.renameThread",
+          "when": "view == vs3code.threads && (viewItem == vs3code.thread.active || viewItem == vs3code.thread.running) && !vs3code.restricted",
+          "group": "inline"
+        },
+        {
+          "command": "vs3code.cancelActiveTurn",
+          "when": "view == vs3code.threads && viewItem == vs3code.thread.running && !vs3code.restricted",
+          "group": "inline"
+        },
+        {
+          "command": "vs3code.archiveThread",
+          "when": "view == vs3code.threads && viewItem == vs3code.thread.active && !vs3code.restricted",
+          "group": "1_lifecycle"
+        },
+        {
+          "command": "vs3code.restoreThread",
+          "when": "view == vs3code.threads && viewItem == vs3code.thread.archived && !vs3code.restricted",
+          "group": "1_lifecycle"
+        },
+        {
+          "command": "vs3code.openThreadDetails",
+          "when": "view == vs3code.threads && (viewItem == vs3code.thread.active || viewItem == vs3code.thread.running || viewItem == vs3code.thread.archived)",
+          "group": "0_open"
+        },
+        {
+          "command": "vs3code.openCheckpointDetails",
+          "when": "view == vs3code.checkpoints && viewItem == vs3code.checkpoint",
+          "group": "0_open"
+        }
+      ]
+    },
     "configuration": {
       "title": "VS3 Code",
       "properties": {
@@ -109,7 +341,7 @@
           ],
           "default": "shared",
           "scope": "application",
-          "description": "Multi-window server coordination mode: 'shared' coordinates one verified server per stateDir; 'isolated' assigns a dedicated state directory per window."
+          "description": "Multi-window server coordination mode: 'shared' coordinates one verified server per stateDir via lease supervisor; 'isolated' assigns a dedicated state directory per window."
         },
         "vs3code.startupTimeoutMs": {
           "type": "number",
@@ -151,7 +383,7 @@
     },
     "virtualWorkspaces": {
       "supported": false,
-      "description": "VS3 Code M1 requires a local filesystem workspace."
+      "description": "VS3 Code M2 requires a local filesystem workspace."
     }
   }
 }

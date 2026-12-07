@@ -9,7 +9,8 @@
 
 - **Active Foundation Branch:** `feat/vscode-foundation`
 - **Baseline Upstream Commit:** `886f8e20d2c706867ec29f0a7a21ccdd1f0765f8`
-- **M1 Upstream Source Modifications:** **Zero** upstream source files under `apps/server`, `apps/web`, `apps/desktop`, `packages/*`, or `.github/workflows` were modified. Only `pnpm-lock.yaml` was updated to add `@types/vscode@1.96.0` and `@vscode/test-electron@2.5.2` for the additive `apps/vscode/` workspace.
+- **M1 Checkpoint Commit:** `3fa15d2be428de484b009c9dd98e718fe890614f`
+- **M1 / M1.1 / M2 Upstream Source Modifications:** **Zero** upstream source files under `apps/server`, `apps/web`, `apps/desktop`, `packages/*`, or `.github/workflows` were modified. Only `pnpm-lock.yaml` was updated for `apps/vscode` devDependencies (`@types/vscode@1.96.0`, `@vscode/test-electron@2.5.2`).
 
 ### Verified `ClientSurface` Wire Compatibility (M1 Evidence)
 

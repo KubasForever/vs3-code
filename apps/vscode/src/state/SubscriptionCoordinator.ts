@@ -1,0 +1,171 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+
+import type { OutputLogger } from "../diagnostics/OutputLogger.ts";
+import type { VsCodeClientRuntime } from "../runtime/VsCodeClientRuntime.ts";
+import type { WorkspaceSync } from "../workspace/WorkspaceSync.ts";
+import type { ViewStateStore } from "./ViewStateStore.ts";
+
+export class SubscriptionCoordinator {
+  readonly #runtime: VsCodeClientRuntime;
+  readonly #store: ViewStateStore;
+  readonly #workspaceSync: WorkspaceSync;
+  readonly #logger: OutputLogger;
+  readonly #runtimeSub: { dispose(): void };
+
+  #activeShellSub: { dispose(): Promise<void> } | null = null;
+  #activeEnvId: EnvironmentId | null = null;
+  #disposed = false;
+  #checkpointRefreshInFlight = new Set<string>();
+
+  constructor(
+    runtime: VsCodeClientRuntime,
+    store: ViewStateStore,
+    workspaceSync: WorkspaceSync,
+    logger: OutputLogger,
+  ) {
+    this.#runtime = runtime;
+    this.#store = store;
+    this.#workspaceSync = workspaceSync;
+    this.#logger = logger;
+
+    this.#runtimeSub = runtime.onDidChangeState((state) => {
+      const envId = runtime.activeEnvironmentId ?? this.#activeEnvId;
+      if (!envId) {
+        return;
+      }
+      if (state === "ready") {
+        const wasStale =
+          this.#store.getEnvironments().find((e) => e.environmentId === envId)?.stale ?? false;
+        this.#activeEnvId = envId;
+        this.#store.upsertEnvironment({
+          environmentId: envId,
+          label: "VS3 Code Local Server",
+          kind: "local-managed",
+          connectionStatus: "ready",
+        });
+        void this.startOrRecoverShellSubscription(envId, { forceFullSnapshot: wasStale });
+      } else if (state === "disconnected" || state === "reconnecting" || state === "error") {
+        void this.stopShellSubscription();
+        this.#store.markEnvironmentDisconnected(envId, state);
+      } else {
+        this.#store.upsertEnvironment({
+          environmentId: envId,
+          label: "VS3 Code Local Server",
+          kind: "local-managed",
+          connectionStatus: state,
+        });
+      }
+    });
+  }
+
+  async startOrRecoverShellSubscription(
+    environmentId: EnvironmentId,
+    options?: { readonly forceFullSnapshot?: boolean },
+  ): Promise<void> {
+    if (this.#disposed) {
+      return;
+    }
+    await this.stopShellSubscription();
+    if (this.#runtime.state !== "ready") {
+      return;
+    }
+
+    const afterSequence = options?.forceFullSnapshot
+      ? 0
+      : this.#store.getLastSequence(environmentId);
+
+    this.#logger.info(
+      "SubscriptionCoordinator",
+      `Starting subscribeShell for env=${environmentId} (afterSequence=${afterSequence})`,
+    );
+
+    const sub = this.#runtime.startShellSubscription({
+      ...(afterSequence > 0 ? { afterSequence } : {}),
+      onItem: (item) => {
+        const { needsResnapshot } = this.#store.applyShellStreamItem(environmentId, item);
+        if (
+          item.kind === "snapshot" ||
+          item.kind === "project.updated" ||
+          item.kind === "project.removed"
+        ) {
+          this.#workspaceSync.updateEnvironmentProjects(
+            environmentId,
+            this.#store.getProjects(environmentId),
+          );
+        }
+        if (item.kind === "thread.updated" && item.location === "active") {
+          void this.refreshCheckpointsForThread(environmentId, item.thread.id);
+        }
+        if (needsResnapshot && !this.#disposed) {
+          this.#logger.warn(
+            "SubscriptionCoordinator",
+            `Shell stream requested resnapshot for env=${environmentId}`,
+          );
+          void this.startOrRecoverShellSubscription(environmentId, { forceFullSnapshot: true });
+        }
+      },
+      onError: (err) => {
+        if (!this.#disposed && this.#runtime.state === "ready") {
+          this.#logger.warn("SubscriptionCoordinator", `Shell stream ended: ${String(err)}`);
+        }
+      },
+    });
+    this.#activeShellSub = sub;
+  }
+
+  async refreshAllCheckpoints(environmentId: EnvironmentId, maxThreads = 20): Promise<void> {
+    if (this.#runtime.state !== "ready") {
+      return;
+    }
+    const threads = this.#store
+      .getThreads({ environmentId, includeArchived: false })
+      .slice(0, maxThreads);
+    await Promise.all(
+      threads.map((thread) => this.refreshCheckpointsForThread(environmentId, thread.id)),
+    );
+  }
+
+  async refreshCheckpointsForThread(
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  ): Promise<void> {
+    if (this.#runtime.state !== "ready" || this.#disposed) {
+      return;
+    }
+    const key = `${environmentId}:${threadId}`;
+    if (this.#checkpointRefreshInFlight.has(key)) {
+      return;
+    }
+    this.#checkpointRefreshInFlight.add(key);
+    try {
+      const projection = await this.#runtime.getThreadProjection(threadId);
+      this.#store.setThreadCheckpoints({
+        environmentId,
+        threadId,
+        scopes: projection.checkpointScopes,
+        checkpoints: projection.checkpoints,
+      });
+    } catch (err) {
+      this.#logger.debug(
+        "SubscriptionCoordinator",
+        `Skipped checkpoint refresh for thread=${threadId}: ${String(err)}`,
+      );
+    } finally {
+      this.#checkpointRefreshInFlight.delete(key);
+    }
+  }
+
+  async stopShellSubscription(): Promise<void> {
+    if (this.#activeShellSub) {
+      const sub = this.#activeShellSub;
+      this.#activeShellSub = null;
+      await sub.dispose();
+    }
+  }
+
+  async dispose(): Promise<void> {
+    this.#disposed = true;
+    this.#runtimeSub.dispose();
+    await this.stopShellSubscription();
+  }
+}

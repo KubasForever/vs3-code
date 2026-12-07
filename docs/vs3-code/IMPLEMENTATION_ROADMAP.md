@@ -33,18 +33,18 @@ Milestones are sequential, incremental, and designed to validate architectural a
 
 ---
 
-## M2 — Native Sidebar Views & Workspace Synchronization
+## M2 — Native Sidebar Views & Workspace Synchronization _(Complete)_
 
 - **Goal:** Provide native VS Code navigation over environments, projects, worktrees, and threads without requiring a webview.
-- **Key Deliverables:**
-  - Activity Bar container (`vs3code`) with original VS3 Code SVG icon (`apps/vscode/media/`).
-  - `EnvironmentsTree.ts`, `ThreadsTree.ts`, and `CheckpointsTree.ts` (`TreeDataProvider`s backed by `@t3tools/client-runtime` shell atoms).
-  - `WorkspaceSync.ts` mapping `vscode.workspace.workspaceFolders` to server `ProjectId`s and offering worktree open actions.
-  - Command Palette actions: Create Thread, Interrupt Active Run, Open Thread Worktree, Pair Remote Environment.
-- **Acceptance Criteria:**
-  - Opening a workspace folder automatically resolves/displays its threads in the VS Code Activity Bar.
-  - Creating or updating a thread on the server updates `ThreadsTree` in real time (< 500 ms) via `subscribeShell`.
-  - Pairing a remote server stores credentials in `vscode.SecretStorage` and displays it in `EnvironmentsTree`.
+- **Delivered in M2 (plus M1.1 Hardening):**
+  - M1.1 Lease-based `ServerSupervisor` (`dist/server-supervisor.cjs`), hardened `MultiWindowCoordinator`, and dual-version VS Code verification (`1.96.0` + `1.148.0`).
+  - Independent Activity Bar container (`vs3code`) with original monochrome SVG (`apps/vscode/media/vs3code-activitybar.svg`) and `viewsWelcome` states.
+  - `EnvironmentsTreeProvider`, `ThreadsTreeProvider`, and `CheckpointsTreeProvider` backed by shared-socket `SubscriptionCoordinator` + coalesced `ViewStateStore`.
+  - `WorkspaceSync`, `WorkspaceIdentity`, and `ProjectResolver` for deterministic single-folder, multi-root, and symlink-safe project association.
+  - 15 new M2 native commands (21 total) with context keys, modal confirmations for destructive actions, and read-only thread/checkpoint detail previews.
+- **Verified Acceptance Criteria:**
+  - All 8 M1.1 gates (H01–H08) and all 16 M2 gates (G01–G16) passed on real VS Code `1.96.0` and `1.148.0` Extension Hosts.
+  - Scalability benchmark verified 10 environments, 50 projects, 1,000 threads, and 5,000 checkpoints hydrating in 39.0ms with 200 burst events coalesced in 0.3ms. See [`M1_1_HARDENING_REPORT.md`](./M1_1_HARDENING_REPORT.md), [`M2_IMPLEMENTATION_REPORT.md`](./M2_IMPLEMENTATION_REPORT.md), and [`M2_TEST_EVIDENCE.md`](./M2_TEST_EVIDENCE.md).
 
 ---
 

@@ -22,12 +22,15 @@ import {
   ThreadId,
   WS_METHODS,
   type EnvironmentId,
+  type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadStreamItem,
+  type RunId,
   type ServerConfig,
 } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
@@ -316,8 +319,169 @@ export class VsCodeClientRuntime {
     );
   }
 
+  async createProject(workspaceRoot: string, title: string): Promise<ProjectId> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("createProject");
+    this.#trustGuard.assertCanInvokeRpc(WS_METHODS.projectsMutate);
+    const projectId = ProjectId.make(`vs3-proj-${NodeCrypto.randomUUID().slice(0, 8)}`);
+    const created = await this.#withActiveSession((client) =>
+      client[WS_METHODS.projectsMutate]({
+        type: "project.create",
+        commandId: CommandId.make(`cmd-proj-${NodeCrypto.randomUUID().slice(0, 8)}`),
+        projectId,
+        title,
+        workspaceRoot,
+        createWorkspaceRootIfMissing: false,
+      }),
+    );
+    return created.id;
+  }
+
+  async createThread(params: {
+    readonly projectId: ProjectId;
+    readonly title: string;
+    readonly instanceId?: ProviderInstanceId;
+    readonly model?: string;
+  }): Promise<ThreadId> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("createThread");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    const threadId = ThreadId.make(`vs3-thread-${NodeCrypto.randomUUID().slice(0, 8)}`);
+    await this.#withActiveSession((client) =>
+      client["orchestration.dispatchCommand"]({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`cmd-thread-${NodeCrypto.randomUUID().slice(0, 8)}`),
+        threadId,
+        projectId: params.projectId,
+        title: params.title,
+        modelSelection: {
+          instanceId: params.instanceId ?? ProviderInstanceId.make("devReplay"),
+          model: params.model ?? "multi-turn",
+        },
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      }),
+    );
+    return threadId;
+  }
+
+  async renameThread(threadId: ThreadId, title: string): Promise<void> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("renameThread");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    const trimmed = title.trim();
+    if (!trimmed) {
+      throw new Error("Thread title must be non-empty.");
+    }
+    await this.#withActiveSession((client) =>
+      client["orchestration.dispatchCommand"]({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`cmd-rename-${NodeCrypto.randomUUID().slice(0, 8)}`),
+        threadId,
+        title: trimmed,
+      }),
+    );
+  }
+
+  async archiveThread(threadId: ThreadId): Promise<void> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("archiveThread");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    await this.#withActiveSession((client) =>
+      client["orchestration.dispatchCommand"]({
+        type: "thread.archive",
+        commandId: CommandId.make(`cmd-archive-${NodeCrypto.randomUUID().slice(0, 8)}`),
+        threadId,
+      }),
+    );
+  }
+
+  async unarchiveThread(threadId: ThreadId): Promise<void> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("unarchiveThread");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    await this.#withActiveSession((client) =>
+      client["orchestration.dispatchCommand"]({
+        type: "thread.unarchive",
+        commandId: CommandId.make(`cmd-unarchive-${NodeCrypto.randomUUID().slice(0, 8)}`),
+        threadId,
+      }),
+    );
+  }
+
+  async cancelActiveTurn(threadId: ThreadId, runId?: RunId | null): Promise<void> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("cancelActiveTurn");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    await this.#withActiveSession((client) =>
+      runId
+        ? client["orchestration.dispatchCommand"]({
+            type: "run.interrupt",
+            commandId: CommandId.make(`cmd-interrupt-${NodeCrypto.randomUUID().slice(0, 8)}`),
+            threadId,
+            runId,
+            reason: "Cancelled by user from VS3 Code",
+          })
+        : client["orchestration.dispatchCommand"]({
+            type: "thread.stop",
+            commandId: CommandId.make(`cmd-stop-${NodeCrypto.randomUUID().slice(0, 8)}`),
+            threadId,
+            reason: "Stopped by user from VS3 Code",
+          }),
+    );
+  }
+
+  startShellSubscription(options: {
+    readonly afterSequence?: number;
+    readonly onItem: (item: OrchestrationV2ShellStreamItem) => void;
+    readonly onError?: (error: unknown) => void;
+  }): { dispose(): Promise<void> } {
+    const runtime = this.#managedRuntime;
+    const envId = this.#activeEnvironmentId;
+    if (!runtime || !envId) {
+      throw new Error("Cannot subscribe to shell: ClientRuntime is not connected.");
+    }
+
+    const fiber = runtime.runFork(
+      Effect.gen(function* () {
+        const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+        yield* registry.run(
+          envId,
+          Effect.gen(function* () {
+            const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+            const current = yield* SubscriptionRef.get(supervisor.session);
+            if (Option.isNone(current)) {
+              return yield* Effect.fail(new Error("No active RPC session for shell subscription."));
+            }
+            yield* current.value.ready;
+            yield* current.value.client["orchestration.subscribeShell"](
+              options.afterSequence !== undefined && options.afterSequence > 0
+                ? { afterSequence: options.afterSequence }
+                : {},
+            ).pipe(
+              Stream.runForEach((item: OrchestrationV2ShellStreamItem) =>
+                Effect.sync(() => options.onItem(item)),
+              ),
+            );
+          }),
+        );
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            options.onError?.(cause);
+          }),
+        ),
+      ),
+    );
+
+    return {
+      dispose: async () => {
+        await runtime.runPromise(Fiber.interrupt(fiber)).catch(() => undefined);
+      },
+    };
+  }
+
   async runReplaySessionProof(options: {
     readonly workspaceRoot: string;
+    readonly existingProjectId?: ProjectId;
     readonly nodePath: string;
     readonly replayAgentScriptPath: string;
     readonly scenarioModel?: string;
@@ -329,21 +493,25 @@ export class VsCodeClientRuntime {
 
     await this.registerReplayProvider(options.nodePath, options.replayAgentScriptPath);
 
-    const projectId = ProjectId.make(`vs3-proj-${NodeCrypto.randomUUID().slice(0, 8)}`);
+    const projectId =
+      options.existingProjectId ??
+      ProjectId.make(`vs3-proj-${NodeCrypto.randomUUID().slice(0, 8)}`);
     const threadId = ThreadId.make(`vs3-thread-${NodeCrypto.randomUUID().slice(0, 8)}`);
     const model = options.scenarioModel ?? "multi-turn";
     const timeoutMs = options.timeoutMs ?? 30_000;
 
     return this.#withActiveSession((client) =>
       Effect.gen(function* () {
-        yield* client[WS_METHODS.projectsMutate]({
-          type: "project.create",
-          commandId: CommandId.make(`cmd-proj-${NodeCrypto.randomUUID().slice(0, 8)}`),
-          projectId,
-          title: "VS3 Code M1 Proof Workspace",
-          workspaceRoot: options.workspaceRoot,
-          createWorkspaceRootIfMissing: false,
-        });
+        if (!options.existingProjectId) {
+          yield* client[WS_METHODS.projectsMutate]({
+            type: "project.create",
+            commandId: CommandId.make(`cmd-proj-${NodeCrypto.randomUUID().slice(0, 8)}`),
+            projectId,
+            title: "VS3 Code M1 Proof Workspace",
+            workspaceRoot: options.workspaceRoot,
+            createWorkspaceRootIfMissing: false,
+          });
+        }
 
         const launched = yield* client["orchestration.launchThread"]({
           commandId: CommandId.make(`cmd-launch-${NodeCrypto.randomUUID().slice(0, 8)}`),
