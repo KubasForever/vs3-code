@@ -175,7 +175,6 @@ window.WebSocket = PanelSocket as unknown as typeof WebSocket;
 
 const { router, startup } = await import("../../web/src/main.tsx");
 const { useComposerDraftStore } = await import("../../web/src/composerDraftStore.ts");
-const { formatReviewCommentFence } = await import("../../web/src/reviewCommentContext.ts");
 
 function currentThreadTarget() {
   const path = location.hash.slice(1);
@@ -263,8 +262,9 @@ window.addEventListener("message", (event: MessageEvent) => {
         startIndex: startLine,
         endIndex: endLine,
         rangeLabel: `L${startLine}-L${endLine}`,
-        text: item.text,
-        diff: formatReviewCommentFence("", item.text),
+        text: "",
+        diff: item.text,
+        fenceLanguage: "snippet",
       });
     } else {
       store.addReviewComment(threadRef, {
@@ -275,8 +275,9 @@ window.addEventListener("message", (event: MessageEvent) => {
         startIndex: 1,
         endIndex: 1,
         rangeLabel: item.isDirty ? "unsaved buffer" : "file",
-        text: `Context file: ${item.relativePath}${dirtyTag}`,
+        text: "",
         diff: `@${item.relativePath}`,
+        fenceLanguage: "path",
       });
     }
   }

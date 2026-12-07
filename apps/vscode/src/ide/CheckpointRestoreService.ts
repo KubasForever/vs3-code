@@ -1,3 +1,4 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as vscode from "vscode";
@@ -114,6 +115,38 @@ export class CheckpointRestoreService {
       };
     }
 
+    if (checkpoint.status !== "ready") {
+      return {
+        ok: false,
+        reason: `Checkpoint "${checkpoint.label}" has status "${checkpoint.status}" and cannot restore files safely.`,
+        workspaceRoot: workspace.activeRoot,
+        isWorktree: workspace.isWorktree,
+        dirtyEditorFiles: [],
+      };
+    }
+
+    const refValid = await verifyGitCommitRef(workspace.activeRoot, checkpoint.ref);
+    if (!refValid) {
+      return {
+        ok: false,
+        reason: `Checkpoint ref "${checkpoint.ref}" could not be verified in ${workspace.activeRoot}.`,
+        workspaceRoot: workspace.activeRoot,
+        isWorktree: workspace.isWorktree,
+        dirtyEditorFiles: [],
+      };
+    }
+
+    const dirtyTrackedFiles = await listDirtyTrackedFiles(workspace.activeRoot);
+    if (dirtyTrackedFiles.length > 0) {
+      return {
+        ok: false,
+        reason: `Working tree has ${dirtyTrackedFiles.length} uncommitted tracked change(s) (${dirtyTrackedFiles.slice(0, 3).join(", ")}). Commit or stash them before restoring.`,
+        workspaceRoot: workspace.activeRoot,
+        isWorktree: workspace.isWorktree,
+        dirtyEditorFiles: [],
+      };
+    }
+
     return {
       ok: true,
       workspaceRoot: workspace.activeRoot,
@@ -171,4 +204,39 @@ export class CheckpointRestoreService {
     });
     return true;
   }
+}
+
+function verifyGitCommitRef(cwd: string, ref: string): Promise<boolean> {
+  if (!ref || ref.startsWith("-") || /[\s\0~^:?*[\\]/.test(ref)) {
+    return Promise.resolve(false);
+  }
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      "git",
+      ["-C", cwd, "rev-parse", "--verify", "--quiet", `${ref}^{commit}`],
+      (error) => resolve(error === null),
+    );
+  });
+}
+
+function listDirtyTrackedFiles(cwd: string): Promise<ReadonlyArray<string>> {
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      "git",
+      ["-C", cwd, "status", "--porcelain", "--untracked-files=no"],
+      { encoding: "utf8" },
+      (error, stdout) => {
+        if (error) {
+          resolve([]);
+          return;
+        }
+        const files = stdout
+          .split("\n")
+          .map((line) => line.trimEnd())
+          .filter((line) => line.length > 3)
+          .map((line) => line.slice(3).trim());
+        resolve(files);
+      },
+    );
+  });
 }
