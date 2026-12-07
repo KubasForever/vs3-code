@@ -1,0 +1,51 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+const SocketId = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000_000 }));
+const RpcId = Schema.Union([Schema.Finite, Schema.String.check(Schema.isMaxLength(64))]);
+
+export const PanelMessage = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("ready") }),
+  Schema.Struct({ type: Schema.Literal("open"), id: SocketId }),
+  Schema.Struct({ type: Schema.Literal("close"), id: SocketId }),
+  Schema.Struct({
+    type: Schema.Literal("frame"),
+    id: SocketId,
+    data: Schema.String.check(Schema.isMaxLength(24 * 1024 * 1024)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("selected"),
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("externalLink"),
+    url: Schema.String.check(Schema.isMaxLength(4096)),
+  }),
+]);
+export type PanelMessage = typeof PanelMessage.Type;
+export const decodePanelMessage = Schema.decodeUnknownOption(PanelMessage);
+
+export const decodeRpcFrame = Schema.decodeUnknownOption(
+  Schema.Union([
+    Schema.TaggedStruct("Request", {
+      id: RpcId,
+      tag: Schema.String.check(Schema.isMaxLength(128)),
+      payload: Schema.Unknown,
+    }),
+    Schema.TaggedStruct("Ack", { requestId: RpcId }),
+    Schema.TaggedStruct("Interrupt", { requestId: RpcId }),
+    Schema.TaggedStruct("Ping", {}),
+  ]),
+);
+
+export function externalHttpUrl(value: string): URL | null {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+      ? url
+      : null;
+  } catch {
+    return null;
+  }
+}

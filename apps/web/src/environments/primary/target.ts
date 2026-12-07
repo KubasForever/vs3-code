@@ -214,7 +214,7 @@ function resolveConfiguredPrimaryTarget(): PrimaryEnvironmentTarget | null {
 
 function resolveWindowOriginPrimaryTarget(): PrimaryEnvironmentTarget {
   const url = parseTargetUrl({
-    rawValue: window.location.origin,
+    rawValue: import.meta.env.VS3CODE_BRIDGE_ORIGIN || window.location.origin,
     source: "window-origin",
     urlKind: "http-base-url",
   });
@@ -296,6 +296,7 @@ export function readPrimaryEnvironmentTarget(): PrimaryEnvironmentTarget | null 
   if (isLocalEnvironmentDisabled()) {
     return null;
   }
+  if (import.meta.env.VS3CODE_BRIDGE_ORIGIN) return resolveWindowOriginPrimaryTarget();
   return (
     resolveDesktopPrimaryTarget() ??
     resolveConfiguredPrimaryTarget() ??

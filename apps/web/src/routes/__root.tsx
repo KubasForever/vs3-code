@@ -237,7 +237,7 @@ function RootRouteBranch() {
         </>
       ) : (
         <FirstRunGate
-          enabled={primaryEnvironmentAuthenticated}
+          enabled={primaryEnvironmentAuthenticated && !import.meta.env.VS3CODE_WEBVIEW}
           hostedStatic={authGateState.status === "hosted-static"}
         >
           {appHosts}

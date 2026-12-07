@@ -64,8 +64,8 @@ export class ThreadsTreeProvider implements vscode.TreeDataProvider<ThreadTreeNo
         ? "vs3code.thread.running"
         : "vs3code.thread.active";
     item.command = {
-      command: "vs3code.openThreadDetails",
-      title: "Open Thread Details",
+      command: "vs3code.openAgent",
+      title: "Open Agent Thread",
       arguments: [element],
     };
     item.tooltip = new vscode.MarkdownString(
@@ -79,6 +79,14 @@ export class ThreadsTreeProvider implements vscode.TreeDataProvider<ThreadTreeNo
       ].join("\n"),
     );
     return item;
+  }
+
+  getParent(element: ThreadTreeNode): ThreadTreeNode | undefined {
+    if (element.kind !== "thread") return;
+    return this.getChildren().find(
+      (group) =>
+        group.kind === "group" && group.group === (element.thread.archived ? "archived" : "active"),
+    );
   }
 
   getChildren(element?: ThreadTreeNode): ThreadTreeNode[] {

@@ -96,3 +96,9 @@ Declare `"capabilities": { "untrustedWorkspaces": { "supported": "limited" } }` 
 - **Lease-Supervised Shared Server (`server-supervisor.cjs`):** Zero network shutdown RPC; supervisor only terminates its own direct child `apps/server` when all verified client leases expire/exit. Corrupted/forged PID or lock files fail HMAC readiness proof and never grant ownership or signal unrelated processes.
 - **M2 Native Command Guards (`commands/index.ts`):** All 21 commands validate arguments, verify ready/non-stale state, enforce `TrustGuard` at the execution boundary (not just via `when` context keys), serialize concurrent mutations (`runExclusive`), require modal confirmation for `cancelActiveTurn` and `archiveThread`, and never expose secrets in tree labels, tooltips, or read-only detail documents.
 - **Workspace Sync Boundaries (`WorkspaceSync.ts`):** Untrusted and virtual workspaces never associate or register projects; removing a workspace folder never deletes server projects.
+
+## M3 agent panel
+
+The VS Code panel runs the upstream client over a local message transport. `AgentPanel.ts` controls resource roots and CSP. `protocol.ts` validates the envelope. `rpcPolicy.ts` and `rpcSession.ts` restrict the upstream contracts and scope projects, threads, and mutation types. The renderer is assigned only orchestration read and operate scopes. The managed server independently authorizes the authenticated RPC session. The renderer receives provider display metadata and enablement for the model picker. Provider command paths, environment values, server credential stores and endpoint secrets stay in the host.
+
+The [bridge architecture](WEBVIEW_BRIDGE_ARCHITECTURE.md) documents per-panel lifecycle and scope. The [test evidence](M3_TEST_EVIDENCE.md) distinguishes exercised checks from gates that require further proof.

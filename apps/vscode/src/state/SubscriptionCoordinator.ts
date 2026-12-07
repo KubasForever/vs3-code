@@ -15,6 +15,7 @@ export class SubscriptionCoordinator {
   #activeShellSub: { dispose(): Promise<void> } | null = null;
   #activeEnvId: EnvironmentId | null = null;
   #disposed = false;
+  #shellGeneration = 0;
   #checkpointRefreshInFlight = new Set<string>();
 
   constructor(
@@ -65,8 +66,15 @@ export class SubscriptionCoordinator {
     if (this.#disposed) {
       return;
     }
-    await this.stopShellSubscription();
-    if (this.#runtime.state !== "ready") {
+    const stopped = this.stopShellSubscription();
+    const generation = this.#shellGeneration;
+    await stopped;
+    if (
+      this.#disposed ||
+      generation !== this.#shellGeneration ||
+      this.#runtime.activeEnvironmentId !== environmentId ||
+      this.#runtime.state !== "ready"
+    ) {
       return;
     }
 
@@ -82,6 +90,7 @@ export class SubscriptionCoordinator {
     const sub = this.#runtime.startShellSubscription({
       ...(afterSequence > 0 ? { afterSequence } : {}),
       onItem: (item) => {
+        if (generation !== this.#shellGeneration) return;
         const { needsResnapshot } = this.#store.applyShellStreamItem(environmentId, item);
         if (
           item.kind === "snapshot" ||
@@ -105,7 +114,11 @@ export class SubscriptionCoordinator {
         }
       },
       onError: (err) => {
-        if (!this.#disposed && this.#runtime.state === "ready") {
+        if (
+          !this.#disposed &&
+          generation === this.#shellGeneration &&
+          this.#runtime.state === "ready"
+        ) {
           this.#logger.warn("SubscriptionCoordinator", `Shell stream ended: ${String(err)}`);
         }
       },
@@ -132,6 +145,8 @@ export class SubscriptionCoordinator {
     if (this.#runtime.state !== "ready" || this.#disposed) {
       return;
     }
+    if (this.#runtime.activeEnvironmentId !== environmentId) return;
+    const generation = this.#shellGeneration;
     const key = `${environmentId}:${threadId}`;
     if (this.#checkpointRefreshInFlight.has(key)) {
       return;
@@ -139,6 +154,7 @@ export class SubscriptionCoordinator {
     this.#checkpointRefreshInFlight.add(key);
     try {
       const projection = await this.#runtime.getThreadProjection(threadId);
+      if (this.#disposed || generation !== this.#shellGeneration) return;
       this.#store.setThreadCheckpoints({
         environmentId,
         threadId,
@@ -156,6 +172,7 @@ export class SubscriptionCoordinator {
   }
 
   async stopShellSubscription(): Promise<void> {
+    this.#shellGeneration += 1;
     if (this.#activeShellSub) {
       const sub = this.#activeShellSub;
       this.#activeShellSub = null;

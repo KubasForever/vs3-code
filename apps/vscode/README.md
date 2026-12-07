@@ -1,4 +1,4 @@
-# VS3 Code (M2 — Native Sidebar & Workspace Synchronization)
+# VS3 Code
 
 > **Unofficial Fork Notice:** VS3 Code is an unofficial, independent open-source Visual Studio Code extension fork based on the MIT-licensed source code of **T3 Code** (`pingdotgg/t3code`). It is not affiliated with, endorsed by, sponsored by, or maintained by T3 Tools, Inc.
 
@@ -24,7 +24,7 @@
 vp i
 
 # 2. Build upstream server entrypoint
-vp run --filter t3 build
+vp run --filter t3 build:bundle
 
 # 3. Typecheck, build, and lint VS3 Code extension
 vp run --filter vs3-code typecheck
@@ -59,3 +59,27 @@ VS3CODE_VSCODE_EXECUTABLE="$PWD/apps/vscode/.vscode-test/vscode-darwin-arm64-1.9
 ## License
 
 MIT License. Preserves original `Copyright (c) 2026 T3 Tools Inc.` notice in repository root `LICENSE` and third-party notices in `third-party-licenses/`.
+
+## M3 agent workspace preview
+
+Build the managed server and the extension from the repository root using the existing Node 26 Vite+ toolchain.
+
+```sh
+vp run --filter t3 build:bundle
+cd apps/vscode
+vp run build
+```
+
+Open a trusted local folder in the Extension Development Host. In the **VS3 Code** Activity Bar, select **Open Agent Workspace**. On a new state directory, use **Register Current Workspace as Project** in **Environments**. Open an existing thread from **Threads**, or use the upstream sidebar and composer in the editor tab. The **Open Agent Thread to the Side** action opens a panel pinned to one thread.
+
+The extension loads its own assets from `webview-dist/`. The managed server runs independently of the editor. Its isolated state and credentials are owned by the Extension Host. For Replay-based verification with a temporary VS Code profile, local Git repository and managed server state:
+
+```sh
+vp exec node test/extension-host/workbench.mjs
+VS3CODE_E2E_NEW_THREAD=1 vp exec node test/extension-host/workbench.mjs
+VS3CODE_E2E_MODE=restricted vp exec node test/extension-host/workbench.mjs
+```
+
+Set `VS3CODE_VSCODE_EXECUTABLE` to an alternate local VS Code executable. Set `VS3CODE_EVIDENCE_DIR` to retain screenshots in a specific directory. The trusted fixture disables the two upstream default providers and verifies the visible Replay model before sending. The Restricted Mode fixture leaves Workspace Trust enabled.
+
+The M3 preview scopes server conversations to registered projects of the current local workspace. Provider sign-in and configuration, worktree execution, server assets, file/editor actions and terminal or checkpoint mutation depend on capabilities outside the preview. The [M3 report](../../docs/vs3-code/M3_IMPLEMENTATION_REPORT.md) lists the evidence and readiness gates.

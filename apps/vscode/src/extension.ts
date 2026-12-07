@@ -32,7 +32,8 @@ import { SubscriptionCoordinator } from "./state/SubscriptionCoordinator.ts";
 import { ViewStateStore, type EnvironmentSummary } from "./state/ViewStateStore.ts";
 import { CheckpointsTreeProvider } from "./views/checkpoints/CheckpointsTreeProvider.ts";
 import { EnvironmentsTreeProvider } from "./views/environments/EnvironmentsTreeProvider.ts";
-import { ThreadsTreeProvider } from "./views/threads/ThreadsTreeProvider.ts";
+import { AgentPanels } from "./webview/AgentPanel.ts";
+import { ThreadsTreeProvider, type ThreadTreeNode } from "./views/threads/ThreadsTreeProvider.ts";
 import { WorkspaceSync } from "./workspace/WorkspaceSync.ts";
 
 export interface Vs3CodeExtensionApi {
@@ -300,6 +301,49 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     updateContextKeys();
   });
 
+  let startForPanel: Promise<RunningServerInfo> | undefined;
+  const agentPanels = new AgentPanels({
+    context,
+    runtime: clientRuntime,
+    trust: trustGuard,
+    store: viewStore,
+    workspace: workspaceSync,
+    logger,
+    redactor,
+    ensureConnected: async () => {
+      if (clientRuntime.state === "ready") return;
+      startForPanel ??= startAll().finally(() => {
+        startForPanel = undefined;
+      });
+      await startForPanel;
+    },
+    selectThread: ({ environmentId, threadId }) => {
+      const thread = viewStore.getThread(environmentId, threadId);
+      if (thread && threadsTreeView.visible) {
+        void threadsTreeView
+          .reveal({ kind: "thread", thread }, { select: true, focus: false })
+          .then(undefined, () => undefined);
+      }
+    },
+  });
+  const openAgent = async (node?: ThreadTreeNode, beside = false) => {
+    try {
+      await agentPanels.open(
+        node?.kind === "thread" && node.thread
+          ? { environmentId: node.thread.environmentId, threadId: node.thread.id }
+          : undefined,
+        beside,
+      );
+    } catch (error) {
+      logger.error("AgentPanel", "Could not open agent workspace", error);
+      void vscode.window.showErrorMessage(
+        redactor.redact(
+          error instanceof Error ? error.message : "VS3 Code could not open the agent workspace.",
+        ),
+      );
+    }
+  };
+
   const commandDisposables = registerVs3Commands({
     startAll,
     stopAll,
@@ -321,6 +365,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
   context.subscriptions.push(
     trustSub,
     workspaceSub,
+    agentPanels,
+    vscode.commands.registerCommand("vs3code.openAgent", (node?: ThreadTreeNode) =>
+      openAgent(node),
+    ),
+    vscode.commands.registerCommand("vs3code.openAgentBeside", (node?: ThreadTreeNode) =>
+      openAgent(node, true),
+    ),
     environmentsTreeView,
     threadsTreeView,
     checkpointsTreeView,

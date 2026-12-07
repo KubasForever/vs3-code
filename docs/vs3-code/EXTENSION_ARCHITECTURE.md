@@ -135,3 +135,9 @@ The M1 implementation under `apps/vscode/` validated and refined the M0 blueprin
 5. **M1.1 & M2 Implemented Additions:**
    - Lease-based `src/server/serverSupervisor.ts` (`dist/server-supervisor.cjs`) solving `apps/server/src/launcherWatch.ts` parent-exit termination across multiple VS Code windows.
    - `src/workspace/` (`WorkspaceIdentity.ts`, `ProjectResolver.ts`, `WorkspaceSync.ts`), `src/state/` (`OrchestrationProjection.ts`, `ViewStateStore.ts`, `SubscriptionCoordinator.ts`), and `src/views/` (`EnvironmentsTreeProvider`, `ThreadsTreeProvider`, `CheckpointsTreeProvider`, `TreeIcons.ts`). See [`NATIVE_VIEWS_ARCHITECTURE.md`](./NATIVE_VIEWS_ARCHITECTURE.md) and [`WORKSPACE_SYNC.md`](./WORKSPACE_SYNC.md). Webviews (`webview/`) remain deferred to M3.
+
+## M3 agent workspace
+
+The agent editor panel bundles the upstream Web entry point and uses a scoped Effect RPC bridge backed by the existing Extension Host runtime. The native providers continue to consume the managed server shell. The opened upstream route controls the active conversation, and the Extension Host routes thread commands and reveals native selections. An editor group can open a dedicated thread panel whose data boundary is narrower than the main workspace panel.
+
+See [upstream UI architecture](UPSTREAM_UI_ARCHITECTURE.md) and [Webview bridge architecture](WEBVIEW_BRIDGE_ARCHITECTURE.md) for the platform seams.

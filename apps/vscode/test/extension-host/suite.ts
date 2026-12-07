@@ -1,5 +1,6 @@
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
 import type { ThreadId } from "@t3tools/contracts";
 import * as vscode from "vscode";
@@ -7,6 +8,8 @@ import * as vscode from "vscode";
 import type { Vs3CodeExtensionApi } from "../../src/extension.ts";
 
 const EXPECTED_COMMANDS = [
+  "vs3code.openAgent",
+  "vs3code.openAgentBeside",
   "vs3code.startServer",
   "vs3code.stopServer",
   "vs3code.restartServer",
@@ -54,6 +57,25 @@ async function waitUntil(
   throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}.`);
 }
 
+function waitForWorkbench(marker: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const watcher = NodeFS.watch(NodePath.dirname(marker), () => {
+      if (NodeFS.existsSync(marker)) finish();
+    });
+    const timeout = setTimeout(
+      () => finish(new Error("Timed out waiting for the workbench UI test.")),
+      120_000,
+    );
+    function finish(error?: Error) {
+      watcher.close();
+      clearTimeout(timeout);
+      if (error) reject(error);
+      else resolve();
+    }
+    if (NodeFS.existsSync(marker)) finish();
+  });
+}
+
 export async function run(): Promise<void> {
   const resultsFile = process.env.VS3CODE_E2E_RESULTS_FILE;
 
@@ -76,6 +98,25 @@ export async function run(): Promise<void> {
 
   // Open the native VS3 Code Activity Bar container inside the real VS Code workbench
   await vscode.commands.executeCommand("workbench.view.extension.vs3code");
+
+  if (process.env.VS3CODE_E2E_MODE === "restricted") {
+    NodeAssert.equal(api.isTrusted(), false);
+    await vscode.commands.executeCommand("vs3code.openAgent");
+    NodeAssert.equal(api.getServerInfo(), null);
+    if (resultsFile) {
+      NodeFS.writeFileSync(
+        resultsFile,
+        JSON.stringify({
+          mode: "restricted",
+          vscodeVersion: vscode.version,
+          agentPanelDenied: true,
+        }),
+      );
+    }
+    const done = process.env.VS3CODE_E2E_WEBVIEW_DONE;
+    if (done) await waitForWorkbench(done);
+    return;
+  }
 
   NodeAssert.equal(api.isTrusted(), true, "Expected trusted workspace for E2E proof");
   NodeAssert.equal(api.getStatus(), "Stopped", "Initial trusted status should be Stopped");
@@ -251,6 +292,44 @@ export async function run(): Promise<void> {
   NodeAssert.equal(persistedAfterReconnect.thread.id, proof.threadId);
   NodeAssert.equal(persistedAfterReconnect.messages.length, proof.messageCount);
 
+  const webviewDone = process.env.VS3CODE_E2E_WEBVIEW_DONE;
+  if (webviewDone) {
+    await vscode.commands.executeCommand("vs3code.openAgent", {
+      kind: "thread",
+      thread: { id: proof.threadId, environmentId: serverInfo.descriptor.environmentId },
+    });
+    await Promise.resolve(vscode.commands.executeCommand("notifications.clearAll")).catch(
+      () => undefined,
+    );
+    const reload = process.env.VS3CODE_E2E_WEBVIEW_RELOAD;
+    if (reload) {
+      await waitForWorkbench(reload);
+      await vscode.commands.executeCommand("workbench.action.webview.reloadWebviewAction");
+    }
+    const pinnedMarker = process.env.VS3CODE_E2E_WEBVIEW_PINNED;
+    if (pinnedMarker) {
+      await waitForWorkbench(pinnedMarker);
+      await vscode.commands.executeCommand("vs3code.openAgentBeside", {
+        kind: "thread",
+        thread: { id: proof.threadId, environmentId: serverInfo.descriptor.environmentId },
+      });
+    }
+    await waitForWorkbench(webviewDone);
+    const afterUi = await api.getThreadProjection(proof.threadId);
+    NodeAssert.equal(
+      afterUi.messages.length,
+      proof.messageCount + 2,
+      "Webview turn must persist exactly once.",
+    );
+    NodeAssert.ok(
+      afterUi.messages.some(
+        (message) =>
+          message.role === "assistant" && message.text.includes("second fixture turn complete"),
+      ),
+      "Persisted reply must come from the Replay fixture.",
+    );
+  }
+
   // Verify zero secrets leaked in OutputChannel logs
   const logs = api.getSanitizedLogs().join("\n");
   NodeAssert.equal(logs.includes(serverInfo.bootstrapSecret), false, "bootstrapSecret leaked");
@@ -269,7 +348,7 @@ export async function run(): Promise<void> {
       resultsFile,
       JSON.stringify(
         {
-          mode: "trusted-m2",
+          mode: webviewDone ? "trusted-m3-workbench" : "trusted-m2",
           passed: true,
           vscodeVersion: vscode.version,
           extensionHostNodeVersion: process.versions.node,

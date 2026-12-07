@@ -605,6 +605,37 @@ export class VsCodeClientRuntime {
     this.#listeners.clear();
   }
 
+  webviewSession(environmentId: EnvironmentId) {
+    return Effect.suspend(() => {
+      const runtime = this.#managedRuntime;
+      if (!runtime || environmentId !== this.#activeEnvironmentId) {
+        return Effect.die(new Error("The agent environment is unavailable."));
+      }
+      return Effect.gen(function* () {
+        // @effect-diagnostics-next-line anyUnknownInErrorContext:off
+        const context = yield* runtime.contextEffect.pipe(
+          Effect.catch(() => Effect.die(new Error("The agent runtime is unavailable."))),
+        );
+        const registry = yield* Effect.service(EnvironmentRegistry.EnvironmentRegistry).pipe(
+          Effect.provide(context),
+        );
+        return yield* registry
+          .run(
+            environmentId,
+            Effect.gen(function* () {
+              const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+              const session = Option.getOrUndefined(yield* SubscriptionRef.get(supervisor.session));
+              if (!session)
+                return yield* Effect.die(new Error("The agent environment is disconnected."));
+              yield* session.ready.pipe(Effect.orDie);
+              return session;
+            }),
+          )
+          .pipe(Effect.orDie);
+      });
+    });
+  }
+
   async #withActiveSession<A, E>(
     fn: (client: WsRpcProtocolClient) => Effect.Effect<A, E>,
   ): Promise<A> {

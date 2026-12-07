@@ -168,7 +168,7 @@ describe("ViewStateStore, OrchestrationProjection, and Scalability", () => {
       archivedThreads: [],
     });
 
-    // Duplicate/stale sequence <= 10 is deduplicated
+    // A replay older than the snapshot is deduplicated.
     store.applyShellStreamItem(envA, {
       kind: "thread.updated",
       sequence: 9,
@@ -187,6 +187,21 @@ describe("ViewStateStore, OrchestrationProjection, and Scalability", () => {
     });
     expect(store.getThread(envA, ThreadId.make("tA"))?.title).toBe("Renamed A");
     expect(store.getThread(envB, ThreadId.make("tB"))?.title).toBe("Initial B");
+
+    const sameSequence = {
+      kind: "thread.updated",
+      sequence: 11,
+      location: "active",
+      thread: makeThread("tA-sibling", "pA", { title: "Same sequence" }),
+    } as const;
+    store.applyShellStreamItem(envA, sameSequence);
+    store.applyShellStreamItem(envA, sameSequence);
+    expect(
+      store
+        .getThreads({ environmentId: envA })
+        .map((thread) => thread.title)
+        .sort(),
+    ).toEqual(["Renamed A", "Same sequence"]);
 
     // Disconnect marks Env A stale while Env B stays ready
     store.markEnvironmentDisconnected(envA, "disconnected");

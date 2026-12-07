@@ -48,18 +48,11 @@ Milestones are sequential, incremental, and designed to validate architectural a
 
 ---
 
-## M3 — Agent Chat Webview & Streaming Orchestration
+## M3 — Upstream UI Fidelity and Agent Workspace
 
-- **Goal:** Deliver the full interactive multi-agent conversation, streaming tool timeline, and composer inside VS Code webviews.
-- **Key Deliverables:**
-  - Typed `postMessage` bridge (`src/bridge/protocol.ts`, `WebviewBridge.ts`, `webview/bridgeClient.ts`) using Effect Schema.
-  - `ChatWebviewView.ts` (`WebviewViewProvider` for sidebar quick chat) and `ThreadWebviewPanel.ts` (`WebviewPanel` for full thread tabs).
-  - React 19 + Tailwind v4 webview (`apps/vscode/webview/`) themed with `--vscode-*` CSS variables and strict nonce CSP (`connect-src 'none'`).
-  - Provider/model selector, streaming assistant responses, tool call cards, runtime approval prompts (permission/elicitation), and `Replay (dev)` provider support for deterministic testing.
-- **Acceptance Criteria:**
-  - End-to-end turn execution works against `Replay (dev)` and at least one real provider CLI without exposing tokens to the webview.
-  - Webview passes CSP audit with zero console CSP violations and zero direct `fetch`/`WebSocket` calls.
-  - Theme switching (VS Code Light / Dark / High Contrast) updates webview styling immediately.
+- **Goal:** Run the original T3 Code application shell and conversation components in a VS Code editor with independent VS3 Code branding.
+- **Architecture:** A local upstream frontend bundle uses an allowlisted Effect RPC transport through the existing Extension Host runtime. Native views complement the upstream shell.
+- **Acceptance:** The [M3 implementation report](M3_IMPLEMENTATION_REPORT.md) records independent acceptance gates. Live provider quotas are outside the authorized verification. The deterministic provider is Replay.
 
 ---
 

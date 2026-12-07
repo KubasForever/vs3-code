@@ -100,3 +100,14 @@ When running `apps/server` under VS3 Code, note these upstream-default external 
 - `apps/server/src/telemetry/AnalyticsService.ts:75`: defaults to `https://ingest.t3.codes` → VS3 Code managed server MUST launch with `T3CODE_TELEMETRY_ENABLED=0` and `T3CODE_OTEL_SDK_DISABLED=1` by default unless explicitly configured by the user.
 - `apps/server/src/provider/ModelManifest.ts:29`: fetches `https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json` → review whether to keep read-only fallback or point to fork/bundled manifest.
 - `apps/server/src/cloud/publicConfig.ts`: build-time defines (`__T3CODE_BUILD_RELAY_URL__`, `__T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__`, etc.) → leave unset in VS3 Code builds so T3 Connect cloud linking stays inactive unless self-hosted.
+
+## M3 source divergence
+
+The M3 reference is `886f8e20d2c706867ec29f0a7a21ccdd1f0765f8`. Shared UI is imported and rebuilt in place. The extension adds a Vite configuration and entry under `apps/vscode/webview/`. The upstream-facing changes are confined to hash history, the primary environment adapter, first-run gating, the exported router, and branding in `apps/web/src`. No provider adapter, server implementation, or wire contract was edited.
+
+Before updating the base, inspect changes to `apps/web/vite.config.ts`, `apps/web/src/main.tsx`, `apps/web/src/appInit.tsx`, `apps/web/src/environments/primary/target.ts`, `apps/web/src/routes/__root.tsx`, `WsRpcGroup`, and Effect's RPC frame protocol. Build the original Web app and the extension from that checkout. Check each reused surface against [the provenance table](UI_COMPONENT_PROVENANCE.md). The single-chunk acknowledgement setting belongs to the message bridge. The Extension Host negotiates its independent acknowledgement window with the server.
+
+```sh
+git diff --stat 886f8e20d2c706867ec29f0a7a21ccdd1f0765f8 -- apps/web apps/server packages
+git diff --check
+```

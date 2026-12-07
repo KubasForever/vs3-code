@@ -17,13 +17,14 @@
   "type": "module",
   "main": "./dist/extension.cjs",
   "scripts": {
-    "build": "vp pack",
+    "build": "vp pack && vp run build:webview",
     "dev": "vp pack --watch",
     "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run test/unit test/integration",
     "test:unit": "vp test run test/unit",
     "test:integration": "vp test run test/integration",
-    "test:extension-host": "vp pack && node test/extension-host/runTest.mjs"
+    "test:extension-host": "vp pack && node test/extension-host/runTest.mjs",
+    "build:webview": "cd ../web && vp build --config ../vscode/webview/vite.config.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -78,7 +79,7 @@
       },
       {
         "view": "vs3code.environments",
-        "contents": "No VS3 Code environment connected.\n[Start Managed Server](command:vs3code.startServer)\n[Show Diagnostics](command:vs3code.showDiagnostics)",
+        "contents": "No VS3 Code environment connected.\n[Open Agent Workspace](command:vs3code.openAgent)\n[Start Managed Server](command:vs3code.startServer)\n[Show Diagnostics](command:vs3code.showDiagnostics)",
         "when": "!vs3code.restricted && !vs3code.connected"
       },
       {
@@ -103,6 +104,18 @@
       }
     ],
     "commands": [
+      {
+        "command": "vs3code.openAgent",
+        "title": "Open Agent Workspace",
+        "category": "VS3 Code",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "vs3code.openAgentBeside",
+        "title": "Open Agent Thread to the Side",
+        "category": "VS3 Code",
+        "icon": "$(split-horizontal)"
+      },
       {
         "command": "vs3code.startServer",
         "title": "Start Server",
@@ -228,6 +241,11 @@
     "menus": {
       "view/title": [
         {
+          "command": "vs3code.openAgent",
+          "when": "view == vs3code.threads && !vs3code.restricted",
+          "group": "navigation@0"
+        },
+        {
           "command": "vs3code.registerCurrentWorkspace",
           "when": "view == vs3code.environments && vs3code.connected && vs3code.hasWorkspace && !vs3code.restricted",
           "group": "navigation"
@@ -259,6 +277,11 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "vs3code.openAgentBeside",
+          "when": "view == vs3code.threads && viewItem =~ /^vs3code[.]thread[.]/ && !vs3code.restricted",
+          "group": "0_open"
+        },
         {
           "command": "vs3code.connectEnvironment",
           "when": "view == vs3code.environments && viewItem == vs3code.environment.disconnected && !vs3code.restricted",
@@ -371,7 +394,8 @@
     }
   },
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:vs3code.agent"
   ],
   "engines": {
     "vscode": "^1.96.0"
