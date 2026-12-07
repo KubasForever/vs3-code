@@ -216,6 +216,26 @@ try {
     await panel.locator("html.dark").waitFor();
     await page.screenshot({ path: NodePath.join(evidence, "conversation-dark.png") });
 
+    if (process.env.VS3CODE_E2E_FULL === "1") {
+      // M3.1: High-contrast theme usability & capture
+      await page.emulateMedia({ forcedColors: "active", colorScheme: "dark" });
+      await composer.waitFor();
+      await page.screenshot({
+        path: NodePath.join(evidence, "high-contrast.png"),
+        animations: "disabled",
+      });
+      await page.emulateMedia({ forcedColors: "none", colorScheme: "dark" });
+
+      // M3.1: Narrow editor-group responsive layout
+      await page.setViewportSize({ width: 900, height: 700 });
+      await composer.waitFor();
+      await page.screenshot({
+        path: NodePath.join(evidence, "narrow-editor.png"),
+        animations: "disabled",
+      });
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+
     if (process.env.VS3CODE_E2E_FULL === "1" || process.env.VS3CODE_E2E_NEW_THREAD === "1") {
       // Scenario C: Supervised Approval (Accept)
       const newThread = panel.getByRole("button", { name: /^New thread/i }).first();
@@ -261,6 +281,45 @@ try {
         path: NodePath.join(evidence, "approval-completed.png"),
         animations: "disabled",
       });
+
+      // M3.1: Supervised Approval Rejection (Decline) & duplicate-response protection
+      if (process.env.VS3CODE_E2E_FULL === "1") {
+        await newThread.click();
+        await composer.waitFor();
+        await picker.focus();
+        await picker.press("Enter");
+        const modelSearchReject = panel.getByRole("combobox").last();
+        await modelSearchReject.fill("Write approval");
+        await modelSearchReject.press("Enter");
+        await panel
+          .getByRole("dialog")
+          .waitFor({ state: "detached", timeout: 10_000 })
+          .catch(() => undefined);
+        await picker.filter({ hasText: /Write approval/ }).waitFor();
+        const permButtonReject = panel
+          .getByRole("button", { name: /Permissions: Full access|Full access/i })
+          .first();
+        if (await permButtonReject.isVisible().catch(() => false)) {
+          await permButtonReject.click();
+          const supervisedRadioReject = panel
+            .getByRole("menuitemradio", { name: "Supervised" })
+            .first();
+          await supervisedRadioReject.waitFor({ timeout: 10_000 });
+          await supervisedRadioReject.click();
+          await panel.getByText("Supervised", { exact: true }).first().waitFor({ timeout: 10_000 });
+        }
+        await composer.fill("Decline the write approval");
+        await composer.press("Enter");
+        await panel.getByText("Decline the write approval", { exact: true }).last().waitFor();
+        const declineBtn = panel.getByRole("button", { name: "Decline", exact: true }).first();
+        await declineBtn.waitFor({ timeout: 25_000 });
+        await declineBtn.click();
+        await declineBtn.waitFor({ state: "detached", timeout: 15_000 });
+        await page.screenshot({
+          path: NodePath.join(evidence, "approval-rejected.png"),
+          animations: "disabled",
+        });
+      }
     }
 
     if (process.env.VS3CODE_E2E_FULL === "1") {
@@ -325,7 +384,8 @@ try {
   console.log(result);
   await browser.close();
   if (child.exitCode === null) child.kill("SIGTERM");
-  await exited;
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+  if (child.exitCode === null) child.kill("SIGKILL");
 } catch (error) {
   if (page && !page.isClosed()) {
     await page

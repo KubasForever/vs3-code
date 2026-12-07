@@ -99,8 +99,19 @@ describe("VS3 Code webview boundary", () => {
     );
   });
 
-  it("permits approval responses, interrupts, and runtime mode updates while blocking agent-authored or worktree commands", () => {
+  it("permits approval responses, interrupts, model/effort selection, and runtime mode updates while blocking agent-authored or worktree commands", () => {
     const ids = { commandId: CommandId.make("cmd"), threadId: ThreadId.make("thread") };
+    expect(
+      isConversationCommand({
+        type: "thread.model-selection.set",
+        ...ids,
+        modelSelection: {
+          provider: "codex",
+          model: "gpt-5.4",
+          options: { reasoningEffort: "high" },
+        } as never,
+      }),
+    ).toBe(true);
     expect(
       isConversationCommand({
         type: "runtime-request.respond",
