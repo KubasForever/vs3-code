@@ -3,28 +3,44 @@
 ## Prerequisites
 
 1. **macOS Apple Silicon (`darwin-arm64`)**
-2. **Visual Studio Code `>= 1.96.0`**
-3. **Node.js `>= 26.0.0`** (verify with `node -v`; if installed via nvm/fnm/Vite+ and not on GUI `PATH`, set `"vs3code.nodePath"` in VS Code Settings).
+2. **Visual Studio Code `>= 1.106.0`** (required for `contributes.viewsContainers.secondarySidebar`)
+3. **Node.js `>= 26.0.0`** (verify with `node -v`; if installed via nvm/fnm/Vite+ and not on the GUI `PATH`, set `"vs3code.nodePath"` in VS Code Settings).
 
 ## Install from VSIX
 
 ```sh
 # 1. Verify checksum
-shasum -a 256 -c release/vs3-code-0.1.0-alpha.1-darwin-arm64.vsix.sha256
+shasum -a 256 -c release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix.sha256
 
-# 2. Install extension
-code --install-extension release/vs3-code-0.1.0-alpha.1-darwin-arm64.vsix --force
+# 2. Install extension (works even if `code` is not on your shell PATH)
+"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  --install-extension release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix \
+  --force
 ```
+
+Alternatively, install directly in the VS Code UI:
+
+1. Open VS Code and press `Cmd+Shift+P`.
+2. Run **Extensions: Install from VSIX...**
+3. Select `release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix`.
+
+_(Optional: add `code` to your shell `PATH` via `Cmd+Shift+P` → **Shell Command: Install 'code' command in PATH**.)_
 
 ## First Launch
 
 1. Open a trusted local Git folder in VS Code.
-2. Click the **VS3 Code (`V3`)** icon in the Activity Bar.
-3. Run **VS3 Code: Start Server** from the Command Palette (or enable `vs3code.autoStart`).
-4. Run **VS3 Code: Open Agent** to open the T3 Code webview.
+2. Open the **VS3 Code** view in the **Secondary Side Bar** (right sidebar) — or run **VS3 Code: Open Agent** (`Cmd+Shift+P`).
+3. Use the compact conversation header to switch history, search, rename, pin, archive, split, start a new conversation (`+`), or open **Settings** (`...` → **Settings**).
+4. **Settings** opens in a dedicated central **VS3 Code Settings** editor tab alongside your code and right sidebar. Enable a provider under **Agents → Providers** to start chatting.
+5. Need the full standalone layout? Run **VS3 Code: Open Agent (Expanded Editor)** from the Command Palette or choose **Split** from the conversation overflow menu.
+
+## Upgrading from `0.1.0-alpha.1`
+
+Install `release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix` with `--force` (or via **Extensions: Install from VSIX...**) and reload the VS Code window. Existing workspace associations, threads, and local server data are preserved.
 
 ## Uninstall
 
 ```sh
-code --uninstall-extension kubasforever.vs3-code
+"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  --uninstall-extension kubasforever.vs3-code
 ```

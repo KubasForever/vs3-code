@@ -14,15 +14,24 @@ import type { TrustGuard } from "../security/TrustGuard.ts";
 import type { ViewStateStore } from "../state/ViewStateStore.ts";
 import { canonicalizeLocalPath } from "../workspace/WorkspaceIdentity.ts";
 import type { WorkspaceSync } from "../workspace/WorkspaceSync.ts";
-import { decodePanelMessage, externalHttpUrl } from "./protocol.ts";
-import { PANEL_SCOPES, panelDescriptor } from "./rpcPolicy.ts";
+import { decodePanelMessage, externalHttpUrl, type PresentationMode } from "./protocol.ts";
+import { PANEL_SCOPES, SETTINGS_SCOPES, panelDescriptor } from "./rpcPolicy.ts";
 import { openPanelRpcSession } from "./rpcSession.ts";
 
 const viewType = "vs3code.agent";
+const settingsViewType = "vs3code.settings";
+export const AGENT_SIDEBAR_VIEW_ID = "vs3code.agentSidebar";
+const SIDEBAR_ROUTE_STATE_KEY = "vs3code.sidebarRoute";
 
 interface ThreadLocation {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+}
+
+interface MountedSurface {
+  navigate(route: string): void;
+  attachContext(items: ReadonlyArray<unknown>, focusComposer?: boolean): void;
+  getRoute(): string;
 }
 
 interface PanelDependencies {
@@ -60,18 +69,18 @@ function threadRoute({ environmentId, threadId }: ThreadLocation): string {
   return `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
 }
 
-export class AgentPanels implements vscode.Disposable {
+function sanitizeSettingsSection(section?: string): string {
+  const cleaned = (section ?? "general").trim().replace(/^\/+/, "");
+  return /^[a-z0-9-]+$/i.test(cleaned) ? cleaned : "general";
+}
+
+export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposable {
   readonly #deps: PanelDependencies;
   readonly #dispose = new Set<vscode.Disposable>();
   readonly #threads = new Map<string, vscode.WebviewPanel>();
-  #main:
-    | {
-        readonly panel: vscode.WebviewPanel;
-        navigate(route: string): void;
-        attachContext(items: ReadonlyArray<unknown>, focusComposer?: boolean): void;
-        getRoute(): string;
-      }
-    | undefined;
+  #sidebar: (MountedSurface & { readonly view: vscode.WebviewView }) | undefined;
+  #main: (MountedSurface & { readonly panel: vscode.WebviewPanel }) | undefined;
+  #settings: (MountedSurface & { readonly panel: vscode.WebviewPanel }) | undefined;
 
   constructor(deps: PanelDependencies) {
     this.#deps = deps;
@@ -95,31 +104,133 @@ export class AgentPanels implements vscode.Disposable {
               panel.dispose();
               return;
             }
-            this.#mount(panel, restored ? threadRoute(restored) : "", restored);
-          } catch {
+            this.#mountPanel(panel, restored ? threadRoute(restored) : "", "panel", restored);
+          } catch (error) {
+            deps.logger.error("AgentPanel", "Could not restore agent panel", error);
             panel.dispose();
             void vscode.window.showErrorMessage("VS3 Code could not restore the agent workspace.");
           }
         },
       }),
     );
+    this.#dispose.add(
+      vscode.window.registerWebviewPanelSerializer(settingsViewType, {
+        deserializeWebviewPanel: async (panel, state: unknown) => {
+          if (!deps.trust.isTrusted) {
+            panel.dispose();
+            return;
+          }
+          try {
+            await deps.ensureConnected();
+            const savedRoute =
+              state &&
+              typeof state === "object" &&
+              "route" in state &&
+              typeof state.route === "string" &&
+              state.route.startsWith("/settings/")
+                ? state.route
+                : "/settings/general";
+            this.#mountPanel(panel, savedRoute, "settings", undefined, true);
+          } catch (error) {
+            deps.logger.error("AgentPanel", "Could not restore VS3 Code Settings panel", error);
+            panel.dispose();
+          }
+        },
+      }),
+    );
+  }
+
+  resolveWebviewView(webviewView: vscode.WebviewView): void {
+    const { trust, logger } = this.#deps;
+    if (!trust.isTrusted) {
+      webviewView.webview.options = { enableScripts: false, enableCommandUris: false };
+      webviewView.webview.html = restrictedHtml();
+      const sub = trust.onDidChangeTrust((next) => {
+        if (next.kind === "trusted-local" || next.kind === "trusted-remote") {
+          sub.dispose();
+          this.resolveWebviewView(webviewView);
+        }
+      });
+      webviewView.onDidDispose(() => sub.dispose());
+      return;
+    }
+
+    const savedRoute = this.#deps.context.workspaceState.get<string>(SIDEBAR_ROUTE_STATE_KEY, "");
+    const restored = savedRoute
+      ? this.#restoredThread({ route: savedRoute, pinned: true })
+      : undefined;
+    const initialRoute = restored ? threadRoute(restored) : "";
+
+    const surface = this.#mountWebview({
+      webview: webviewView.webview,
+      initialRoute,
+      presentationMode: "sidebar",
+      allowSettingsWrite: false,
+      isActive: () => webviewView.visible,
+      setTitle: () => undefined,
+      onRouteChanged: (nextRoute) => {
+        void this.#deps.context.workspaceState.update(SIDEBAR_ROUTE_STATE_KEY, nextRoute);
+      },
+      registerVisibilityListener: (cb) => webviewView.onDidChangeVisibility(cb),
+      registerDisposeListener: (cb) =>
+        webviewView.onDidDispose(() => {
+          if (this.#sidebar?.view === webviewView) this.#sidebar = undefined;
+          cb();
+        }),
+      onHtmlError: () => {
+        logger.error("AgentPanel", "Could not load packaged webview into Secondary Side Bar");
+      },
+    });
+    this.#sidebar = { view: webviewView, ...surface };
+
+    void this.#deps.ensureConnected().catch((error: unknown) => {
+      logger.warn("AgentPanel", `Sidebar auto-connect skipped/failed: ${String(error)}`);
+    });
+  }
+
+  async openSidebar(location?: ThreadLocation): Promise<void> {
+    this.#deps.trust.assertCanStartManagedServer();
+    await this.#deps.ensureConnected();
+    if (location) {
+      await this.#verifyLocationAllowed(location);
+    }
+    if (this.#sidebar) {
+      this.#sidebar.view.show?.(false);
+      if (location) this.#sidebar.navigate(threadRoute(location));
+      return;
+    }
+    if (location) {
+      await this.#deps.context.workspaceState.update(
+        SIDEBAR_ROUTE_STATE_KEY,
+        threadRoute(location),
+      );
+    }
+    await vscode.commands.executeCommand(`${AGENT_SIDEBAR_VIEW_ID}.focus`);
+  }
+
+  async openSettings(section?: string): Promise<void> {
+    this.#deps.trust.assertCanStartManagedServer();
+    await this.#deps.ensureConnected();
+    const route = `/settings/${sanitizeSettingsSection(section)}`;
+    if (this.#settings) {
+      this.#settings.panel.reveal(vscode.ViewColumn.Active);
+      this.#settings.navigate(route);
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      settingsViewType,
+      "VS3 Code Settings",
+      vscode.ViewColumn.Active,
+      { retainContextWhenHidden: true },
+    );
+    this.#mountPanel(panel, route, "settings", undefined, true);
   }
 
   async open(location?: ThreadLocation, beside = false): Promise<void> {
     this.#deps.trust.assertCanStartManagedServer();
     await this.#deps.ensureConnected();
-    if (location && !this.#threadAllowed(location)) {
-      if (location.environmentId !== this.#deps.runtime.activeEnvironmentId) {
-        throw new Error("This thread is outside the current VS Code environment.");
-      }
-      const projection = await this.#deps.runtime.getThreadProjection(location.threadId);
-      if (
-        !this.#deps.workspace
-          .getAssociatedProjectIds(location.environmentId)
-          .has(projection.thread.projectId)
-      ) {
-        throw new Error("This thread is outside the current VS Code workspace.");
-      }
+    if (location) {
+      await this.#verifyLocationAllowed(location);
     }
     const route = location ? threadRoute(location) : "";
     if (beside && location) {
@@ -139,23 +250,51 @@ export class AgentPanels implements vscode.Disposable {
       beside ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active,
       { retainContextWhenHidden: true },
     );
-    this.#mount(panel, route, beside ? location : undefined);
+    this.#mountPanel(panel, route, "panel", beside ? location : undefined, false);
   }
 
   getActiveLocation(): ThreadLocation | undefined {
-    const activeRoute = this.#main?.getRoute();
+    const activeRoute = this.#sidebar?.getRoute() || this.#main?.getRoute();
     if (!activeRoute) return undefined;
     return this.#restoredThread({ route: activeRoute, pinned: true });
   }
 
   async attachContext(items: ReadonlyArray<unknown>, focusComposer = false): Promise<void> {
     this.#deps.trust.assertCanStartManagedServer();
+    if (this.#sidebar) {
+      this.#sidebar.view.show?.(!focusComposer);
+      this.#sidebar.attachContext(items, focusComposer);
+      return;
+    }
     if (!this.#main) {
+      await this.openSidebar();
+      const sidebar = this.#sidebar as
+        | (MountedSurface & { readonly view: vscode.WebviewView })
+        | undefined;
+      if (sidebar) {
+        sidebar.attachContext(items, focusComposer);
+        return;
+      }
       await this.open();
     } else {
       this.#main.panel.reveal(undefined, !focusComposer);
     }
     this.#main?.attachContext(items, focusComposer);
+  }
+
+  async #verifyLocationAllowed(location: ThreadLocation): Promise<void> {
+    if (this.#threadAllowed(location)) return;
+    if (location.environmentId !== this.#deps.runtime.activeEnvironmentId) {
+      throw new Error("This thread is outside the current VS Code environment.");
+    }
+    const projection = await this.#deps.runtime.getThreadProjection(location.threadId);
+    if (
+      !this.#deps.workspace
+        .getAssociatedProjectIds(location.environmentId)
+        .has(projection.thread.projectId)
+    ) {
+      throw new Error("This thread is outside the current VS Code workspace.");
+    }
   }
 
   #restoredThread(state: unknown): ThreadLocation | undefined {
@@ -195,10 +334,70 @@ export class AgentPanels implements vscode.Disposable {
     );
   }
 
-  #mount(panel: vscode.WebviewPanel, initialRoute: string, pinned?: ThreadLocation): void {
+  #mountPanel(
+    panel: vscode.WebviewPanel,
+    initialRoute: string,
+    presentationMode: PresentationMode,
+    pinned?: ThreadLocation,
+    allowSettingsWrite = false,
+  ): void {
+    const surface = this.#mountWebview({
+      webview: panel.webview,
+      initialRoute,
+      presentationMode,
+      pinned,
+      allowSettingsWrite,
+      isActive: () => panel.active,
+      setTitle: (title) => {
+        if (presentationMode === "settings") {
+          panel.title = "VS3 Code Settings";
+        } else {
+          panel.title = title;
+        }
+      },
+      registerVisibilityListener: (cb) => panel.onDidChangeViewState(cb),
+      registerDisposeListener: (cb) =>
+        panel.onDidDispose(() => {
+          this.#dispose.delete(panel);
+          if (pinned) this.#threads.delete(threadRoute(pinned));
+          else if (presentationMode === "settings" && this.#settings?.panel === panel)
+            this.#settings = undefined;
+          else if (this.#main?.panel === panel) this.#main = undefined;
+          cb();
+        }),
+      onHtmlError: () => {
+        panel.dispose();
+        void vscode.window.showErrorMessage(
+          "VS3 Code webview assets are missing. Run the webview build.",
+        );
+      },
+    });
+    if (pinned) this.#threads.set(threadRoute(pinned), panel);
+    else if (presentationMode === "settings") {
+      this.#settings = { panel, ...surface };
+    } else {
+      this.#main = { panel, ...surface };
+    }
+    this.#dispose.add(panel);
+  }
+
+  #mountWebview(options: {
+    readonly webview: vscode.Webview;
+    readonly initialRoute: string;
+    readonly presentationMode: PresentationMode;
+    readonly pinned?: ThreadLocation | undefined;
+    readonly allowSettingsWrite: boolean;
+    readonly isActive: () => boolean;
+    readonly setTitle: (title: string) => void;
+    readonly onRouteChanged?: (route: string) => void;
+    readonly registerVisibilityListener: (cb: () => void) => vscode.Disposable;
+    readonly registerDisposeListener: (cb: () => void) => vscode.Disposable;
+    readonly onHtmlError: () => void;
+  }): MountedSurface {
     const { context, runtime, store, workspace, trust, logger, redactor } = this.#deps;
+    const { webview, presentationMode, pinned, allowSettingsWrite } = options;
     const assets = vscode.Uri.joinPath(context.extensionUri, "webview-dist");
-    panel.webview.options = {
+    webview.options = {
       enableScripts: true,
       localResourceRoots: [assets],
       enableCommandUris: false,
@@ -211,9 +410,9 @@ export class AgentPanels implements vscode.Disposable {
       }
     >();
     let disposed = false;
-    let route = initialRoute;
+    let route = options.initialRoute;
     let initializedEnvironment: EnvironmentId | undefined;
-    const post = panel.webview.postMessage.bind(panel.webview);
+    const post = webview.postMessage.bind(webview);
     const send = (message: object) => {
       if (!disposed) void post(message);
     };
@@ -229,55 +428,68 @@ export class AgentPanels implements vscode.Disposable {
     };
     const navigate = (next: string) => {
       route = next;
+      options.onRouteChanged?.(next);
       send({ type: "navigate", route });
     };
+    const sendInitialize = async () => {
+      closeAll();
+      if (runtime.state !== "ready") {
+        await this.#deps.ensureConnected().catch(() => undefined);
+      }
+      const config = await runtime.getServerConfig().catch((error: unknown) => {
+        logger.error("AgentPanel", "Could not initialize the agent workspace", error);
+        return null;
+      });
+      if (
+        !config ||
+        disposed ||
+        !trust.isTrusted ||
+        config.environment.environmentId !== runtime.activeEnvironmentId
+      )
+        return;
+      initializedEnvironment = config.environment.environmentId;
+      const session: AuthSessionState = {
+        authenticated: true,
+        auth: config.auth,
+        scopes: allowSettingsWrite ? SETTINGS_SCOPES : PANEL_SCOPES,
+      };
+      send({
+        type: "initialize",
+        descriptor: panelDescriptor(config.environment),
+        session,
+        route,
+        pinned: pinned !== undefined,
+        presentationMode,
+      });
+    };
     const updateSelection = (select = false) => {
-      if (!initializedEnvironment || !route.startsWith("/")) return;
+      if (!initializedEnvironment || !route.startsWith("/") || presentationMode === "settings")
+        return;
       const selected = this.#restoredThread({ route, pinned: true });
       if (!selected) return;
       const current = store.getThread(selected.environmentId, selected.threadId);
-      if (current) panel.title = current.title;
-      if (select && panel.active) this.#deps.selectThread(selected);
+      if (current) options.setTitle(current.title);
+      if (select && options.isActive()) this.#deps.selectThread(selected);
     };
     const titleSubscription = store.onDidChange((domains) => {
       if (domains.has("threads")) updateSelection();
     });
-    const viewSubscription = panel.onDidChangeViewState(() => updateSelection(true));
+    const viewSubscription = options.registerVisibilityListener(() => updateSelection(true));
     const subscription = runtime.onDidChangeState((state) => {
-      if (state !== "ready") closeAll();
+      if (state === "ready" && !initializedEnvironment) {
+        void sendInitialize();
+      } else if (state !== "ready") {
+        closeAll();
+      }
     });
     const folders = vscode.workspace.onDidChangeWorkspaceFolders(closeAll);
-    const receiver = panel.webview.onDidReceiveMessage(async (value: unknown) => {
+    const receiver = webview.onDidReceiveMessage(async (value: unknown) => {
       const decoded = decodePanelMessage(value);
       if (Option.isNone(decoded) || disposed || !trust.isTrusted) return;
       const message = decoded.value;
       switch (message.type) {
         case "ready": {
-          closeAll();
-          const config = await runtime.getServerConfig().catch((error: unknown) => {
-            logger.error("AgentPanel", "Could not initialize the agent workspace", error);
-            return null;
-          });
-          if (
-            !config ||
-            disposed ||
-            !trust.isTrusted ||
-            config.environment.environmentId !== runtime.activeEnvironmentId
-          )
-            return;
-          initializedEnvironment = config.environment.environmentId;
-          const session: AuthSessionState = {
-            authenticated: true,
-            auth: config.auth,
-            scopes: PANEL_SCOPES,
-          };
-          send({
-            type: "initialize",
-            descriptor: panelDescriptor(config.environment),
-            session,
-            route,
-            pinned: pinned !== undefined,
-          });
+          await sendInitialize();
           return;
         }
         case "open": {
@@ -302,6 +514,7 @@ export class AgentPanels implements vscode.Disposable {
                   {
                     environmentId,
                     ...(pinned ? { threadId: pinned.threadId } : {}),
+                    allowSettingsWrite,
                     trust,
                     permitsProject: (projectId) =>
                       workspace.getAssociatedProjectIds(environmentId).has(projectId),
@@ -348,12 +561,33 @@ export class AgentPanels implements vscode.Disposable {
           if (sockets.get(message.id)?.receive?.(message.data) === false) close(message.id);
           return;
         case "selected": {
+          if (presentationMode === "settings") return;
           if (pinned && message.threadId !== pinned.threadId) return;
           if (!this.#threadAllowed(message)) return;
           route = threadRoute(message);
-          panel.title =
-            store.getThread(message.environmentId, message.threadId)?.title ?? "VS3 Code";
-          if (panel.active) this.#deps.selectThread(message);
+          options.onRouteChanged?.(route);
+          options.setTitle(
+            store.getThread(message.environmentId, message.threadId)?.title ?? "VS3 Code",
+          );
+          if (options.isActive()) this.#deps.selectThread(message);
+          return;
+        }
+        case "openSettings": {
+          await this.openSettings(message.section).catch((error: unknown) => {
+            logger.warn("AgentPanel", `openSettings failed: ${redactor.redactUnknown(error)}`);
+          });
+          return;
+        }
+        case "openSplit": {
+          if (!initializedEnvironment || initializedEnvironment !== runtime.activeEnvironmentId)
+            return;
+          if (!this.#threadAllowed(message)) return;
+          await this.open(
+            { environmentId: message.environmentId, threadId: message.threadId },
+            true,
+          ).catch((error: unknown) => {
+            logger.warn("AgentPanel", `openSplit failed: ${redactor.redactUnknown(error)}`);
+          });
           return;
         }
         case "externalLink": {
@@ -440,7 +674,7 @@ export class AgentPanels implements vscode.Disposable {
         }
       }
     });
-    const stop = panel.onDidDispose(() => {
+    const stop = options.registerDisposeListener(() => {
       disposed = true;
       closeAll();
       subscription.dispose();
@@ -449,41 +683,50 @@ export class AgentPanels implements vscode.Disposable {
       viewSubscription.dispose();
       receiver.dispose();
       stop.dispose();
-      this.#dispose.delete(panel);
-      if (pinned) this.#threads.delete(threadRoute(pinned));
-      else if (this.#main?.panel === panel) this.#main = undefined;
     });
-    if (pinned) this.#threads.set(threadRoute(pinned), panel);
-    else {
-      this.#main = {
-        panel,
-        navigate,
-        attachContext: (items, focusComposer = false) => {
-          send({ type: "attachContext", items, focusComposer });
-        },
-        getRoute: () => route,
-      };
-    }
-    this.#dispose.add(panel);
-    void panelHtml(panel.webview, assets)
+    void panelHtml(webview, assets)
       .then((html) => {
-        if (!disposed) panel.webview.html = html;
+        if (!disposed) webview.html = html;
       })
       .catch((error: unknown) => {
         logger.error("AgentPanel", "Could not load packaged webview", error);
         if (!disposed) {
-          panel.dispose();
-          void vscode.window.showErrorMessage(
-            "VS3 Code webview assets are missing. Run the webview build.",
-          );
+          options.onHtmlError();
         }
       });
+
+    return {
+      navigate,
+      attachContext: (items, focusComposer = false) => {
+        send({ type: "attachContext", items, focusComposer });
+      },
+      getRoute: () => route,
+    };
   }
 
   dispose(): void {
     for (const item of this.#dispose) item.dispose();
     this.#dispose.clear();
   }
+}
+
+function restrictedHtml(): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
+<style>
+  body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 16px; margin: 0; font-size: 13px; line-height: 1.5; }
+  h3 { margin: 0 0 8px 0; font-size: 13px; font-weight: 600; }
+  p { margin: 0; color: var(--vscode-descriptionForeground); }
+</style>
+</head>
+<body>
+  <h3>Workspace is in Restricted Mode</h3>
+  <p>Trust this folder in VS Code to enable the VS3 Code agent sidebar.</p>
+</body>
+</html>`;
 }
 
 async function panelHtml(webview: vscode.Webview, assets: vscode.Uri): Promise<string> {

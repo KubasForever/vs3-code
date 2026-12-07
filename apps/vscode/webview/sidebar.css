@@ -1,0 +1,62 @@
+/* Scoped VS3 Code workbench presentation rules (no-op outside VS Code webviews). */
+
+html[data-vs3-presentation="sidebar"],
+html[data-vs3-presentation="sidebar"] body,
+html[data-vs3-presentation="sidebar"] #root,
+html[data-vs3-presentation="settings"],
+html[data-vs3-presentation="settings"] body,
+html[data-vs3-presentation="settings"] #root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+}
+
+/* Harmonize webview surface with VS Code workbench theme while preserving T3 Code tokens. */
+html[data-vs3-presentation="sidebar"] {
+  --background: var(--vscode-sideBar-background, var(--background));
+}
+
+html[data-vs3-presentation="settings"] {
+  --background: var(--vscode-editor-background, var(--background));
+}
+
+/* Prevent horizontal overflow and keep composer anchored at narrow 280px-600px sidebar widths. */
+html[data-vs3-presentation="sidebar"] main,
+html[data-vs3-presentation="sidebar"] [data-slot="sidebar-inset"] {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-x: hidden !important;
+}
+
+/* Avoid duplicate sidebar toggle icon next to Vs3SidebarHeader's compact History button. */
+html[data-vs3-presentation="sidebar"] header [data-sidebar="trigger"] {
+  display: none !important;
+}
+
+/* Keep composer footer toolbar wrap-safe at 280px width without button overlap. */
+html[data-vs3-presentation="sidebar"] [data-chat-composer] {
+  max-width: 100%;
+}
+
+html[data-vs3-presentation="sidebar"] [data-chat-composer] button {
+  min-width: 0;
+  max-width: 100%;
+}
+
+html[data-vs3-presentation="sidebar"] form div.flex.items-center.justify-between {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+html[data-vs3-presentation="sidebar"] pre,
+html[data-vs3-presentation="sidebar"] code {
+  max-width: 100%;
+}
+
+/* High contrast focus clarity */
+html.vs3-hc :focus-visible {
+  outline: 2px solid var(--vscode-focusBorder, currentColor) !important;
+  outline-offset: 1px;
+}

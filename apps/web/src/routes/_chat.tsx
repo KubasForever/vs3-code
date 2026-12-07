@@ -8,10 +8,14 @@ import { resolveThreadRouteTarget } from "../threadRoutes";
 import { retainThreadFindForRoute } from "../components/chat/threadFindStore";
 import { ThreadLinkPrompt } from "../components/promptLinks/ThreadLinkPrompt";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
+import { vs3PresentationMode } from "../vs3CodeBridge";
 
 function ChatRouteLayout() {
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
+  if (import.meta.env.VS3CODE_WEBVIEW && vs3PresentationMode() === "settings") {
+    return <Outlet />;
+  }
   return (
     <>
       {shownTarget?.kind === "server" && !modalOpen ? (

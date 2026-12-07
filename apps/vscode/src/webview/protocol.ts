@@ -1,6 +1,8 @@
 import { CheckpointId, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+export type PresentationMode = "sidebar" | "settings" | "panel";
+
 const SocketId = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000_000 }));
 const PositivePosition = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000_000 }));
 const RpcId = Schema.Union([Schema.Finite, Schema.String.check(Schema.isMaxLength(64))]);
@@ -41,6 +43,15 @@ export const PanelMessage = Schema.Union([
     type: Schema.Literal("openTerminal"),
     threadId: ThreadId,
     terminalId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("openSettings"),
+    section: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("openSplit"),
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
   }),
 ]);
 export type PanelMessage = typeof PanelMessage.Type;

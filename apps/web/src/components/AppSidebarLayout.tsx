@@ -66,6 +66,7 @@ import {
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
+import { vs3PresentationMode } from "../vs3CodeBridge";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
@@ -473,15 +474,19 @@ export function AppSidebarLayout({
     ...windowControlsInsetStyle,
   } as CSSProperties;
 
+  const vs3Mode = import.meta.env.VS3CODE_WEBVIEW ? vs3PresentationMode() : null;
+  const effectiveShowSidebar = vs3Mode === "settings" ? false : showSidebar;
+
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
-        storageKey="chat_thread_sidebar_open"
+        defaultOpen={vs3Mode !== "sidebar"}
+        {...(vs3Mode === "sidebar" ? {} : { storageKey: "chat_thread_sidebar_open" })}
         style={sidebarProviderStyle}
       >
-        {showSidebar ? (
+        {effectiveShowSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
             <Sidebar
@@ -510,7 +515,7 @@ export function AppSidebarLayout({
         ) : null}
         {children}
         <BackgroundThreadAnnouncer />
-        <SidebarControl showSidebar={showSidebar} />
+        <SidebarControl showSidebar={vs3Mode === "sidebar" ? false : effectiveShowSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>

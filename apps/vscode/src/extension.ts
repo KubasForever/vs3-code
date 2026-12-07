@@ -46,7 +46,7 @@ import {
   type CheckpointTreeNode,
 } from "./views/checkpoints/CheckpointsTreeProvider.ts";
 import { EnvironmentsTreeProvider } from "./views/environments/EnvironmentsTreeProvider.ts";
-import { AgentPanels } from "./webview/AgentPanel.ts";
+import { AGENT_SIDEBAR_VIEW_ID, AgentPanels } from "./webview/AgentPanel.ts";
 import { ThreadsTreeProvider, type ThreadTreeNode } from "./views/threads/ThreadsTreeProvider.ts";
 import { WorkspaceSync } from "./workspace/WorkspaceSync.ts";
 
@@ -361,11 +361,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     logger,
     redactor,
     ensureConnected: async () => {
-      if (clientRuntime.state === "ready") return;
-      startForPanel ??= startAll().finally(() => {
-        startForPanel = undefined;
-      });
-      await startForPanel;
+      if (clientRuntime.state !== "ready") {
+        startForPanel ??= startAll().finally(() => {
+          startForPanel = undefined;
+        });
+        await startForPanel;
+      }
+      const envId = clientRuntime.activeEnvironmentId;
+      const folder = workspaceSync.snapshot.localFolders[0];
+      if (
+        envId &&
+        folder?.exists &&
+        workspaceSync.getAssociatedProjectIds(envId).size === 0 &&
+        !viewStore.getProjects(envId).some((p) => p.workspaceRoot === folder.canonicalPath)
+      ) {
+        await workspaceSync
+          .registerExplicitFolder(envId, folder, (root, title) =>
+            clientRuntime.createProject(root, title),
+          )
+          .catch(() => undefined);
+      }
     },
     selectThread: ({ environmentId, threadId }) => {
       const thread = viewStore.getThread(environmentId, threadId);
@@ -379,14 +394,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     openDiff: (request) => nativeDiff.openDiff(request),
     openTerminal: (request) => terminalBridge.openAgentTerminal(request),
   });
-  const openAgent = async (node?: ThreadTreeNode, beside = false) => {
+  const openAgent = async (
+    node?: ThreadTreeNode,
+    mode: "sidebar" | "panel" | "beside" = "sidebar",
+  ) => {
+    const loc =
+      node?.kind === "thread" && node.thread
+        ? { environmentId: node.thread.environmentId, threadId: node.thread.id }
+        : undefined;
     try {
-      await agentPanels.open(
-        node?.kind === "thread" && node.thread
-          ? { environmentId: node.thread.environmentId, threadId: node.thread.id }
-          : undefined,
-        beside,
-      );
+      if (mode === "sidebar") {
+        await agentPanels.openSidebar(loc);
+      } else {
+        await agentPanels.open(loc, mode === "beside");
+      }
     } catch (error) {
       logger.error("AgentPanel", "Could not open agent workspace", error);
       void vscode.window.showErrorMessage(
@@ -431,20 +452,29 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     trustSub,
     workspaceSub,
     agentPanels,
+    vscode.window.registerWebviewViewProvider(AGENT_SIDEBAR_VIEW_ID, agentPanels, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
     vscode.workspace.registerTextDocumentContentProvider(CHECKPOINT_URI_SCHEME, checkpointContent),
     checkpointContent,
     terminalBridge,
     gitIntegration,
     vscode.commands.registerCommand("vs3code.openAgent", (node?: ThreadTreeNode) =>
-      openAgent(node),
+      openAgent(node, "sidebar"),
+    ),
+    vscode.commands.registerCommand("vs3code.openAgentExpanded", (node?: ThreadTreeNode) =>
+      openAgent(node, "panel"),
     ),
     vscode.commands.registerCommand("vs3code.openAgentBeside", (node?: ThreadTreeNode) =>
-      openAgent(node, true),
+      openAgent(node, "beside"),
+    ),
+    vscode.commands.registerCommand("vs3code.openSettings", (section?: string) =>
+      runIdeAction("openSettings", () => agentPanels.openSettings(section)),
     ),
     vscode.commands.registerCommand("vs3code.openActiveThread", () =>
       runIdeAction("openActiveThread", async () => {
         const loc = activeThreadLocation();
-        await agentPanels.open(loc);
+        await agentPanels.openSidebar(loc);
       }),
     ),
     vscode.commands.registerCommand("vs3code.addCurrentFileToContext", () =>

@@ -3,7 +3,8 @@ import type {
   ExecutionEnvironmentDescriptor,
   ThreadId,
 } from "@t3tools/contracts";
-import type { PanelMessage } from "../src/webview/protocol.ts";
+import type { PanelMessage, PresentationMode } from "../src/webview/protocol.ts";
+import "./sidebar.css";
 
 interface AttachedContextItem {
   readonly kind: "file" | "selection";
@@ -30,6 +31,7 @@ type Initialization = {
   readonly session: AuthSessionState;
   readonly route: string;
   readonly pinned: boolean;
+  readonly presentationMode?: PresentationMode;
 };
 
 const vscode = acquireVsCodeApi();
@@ -138,8 +140,94 @@ window.addEventListener(
 
 postToHost({ type: "ready" });
 const bootstrap = await initialized;
+const presentationMode: PresentationMode = bootstrap.presentationMode ?? "panel";
+document.documentElement.dataset.vs3Presentation = presentationMode;
+
+function syncVsCodeTheme() {
+  const cls = document.body.classList;
+  const isLight = cls.contains("vscode-light") || cls.contains("vscode-high-contrast-light");
+  const isHc = cls.contains("vscode-high-contrast") || cls.contains("vscode-high-contrast-light");
+  const mode = isLight ? "light" : "dark";
+  try {
+    window.localStorage.setItem("t3code:theme", mode);
+    window.localStorage.setItem("t3code:theme-follow-system", "false");
+  } catch {
+    // Ignore restricted storage contexts.
+  }
+  document.documentElement.classList.toggle("dark", !isLight);
+  document.documentElement.classList.toggle("light", isLight);
+  document.documentElement.classList.toggle("vs3-hc", isHc);
+}
+syncVsCodeTheme();
+new MutationObserver(syncVsCodeTheme).observe(document.body, {
+  attributes: true,
+  attributeFilter: ["class"],
+});
+
 const route = bootstrap.route || vscode.getState()?.route || "/";
 history.replaceState(null, "", "#" + route);
+
+(
+  window as unknown as {
+    __vs3CodeBridge?: {
+      presentationMode: PresentationMode;
+      openSettings: (section?: string) => void;
+      openSplit: (
+        environmentId: ExecutionEnvironmentDescriptor["environmentId"],
+        threadId: ThreadId,
+      ) => void;
+      openFile: (path: string, line?: number, column?: number) => void;
+      openDiff: (
+        threadId: ThreadId,
+        checkpointId: string,
+        path: string,
+        mode?: "checkpoint-change" | "checkpoint-to-working-tree",
+      ) => void;
+      openTerminal: (threadId: ThreadId, terminalId?: string) => void;
+    };
+  }
+).__vs3CodeBridge = {
+  presentationMode,
+  openSettings(section) {
+    postToHost({
+      type: "openSettings",
+      ...(section ? { section } : {}),
+    });
+  },
+  openSplit(environmentId, threadId) {
+    postToHost({
+      type: "openSplit",
+      environmentId,
+      threadId,
+    });
+  },
+  openFile(path, line, column) {
+    const target = currentThreadTarget();
+    postToHost({
+      type: "openFile",
+      path,
+      ...(target ? { threadId: target.threadId } : {}),
+      ...(line !== undefined ? { line } : {}),
+      ...(column !== undefined ? { column } : {}),
+    });
+  },
+  openDiff(threadId, checkpointId, path, mode) {
+    postToHost({
+      type: "openDiff",
+      threadId,
+      checkpointId: checkpointId as Extract<PanelMessage, { type: "openDiff" }>["checkpointId"],
+      path,
+      ...(mode ? { mode } : {}),
+    });
+  },
+  openTerminal(threadId, terminalId) {
+    postToHost({
+      type: "openTerminal",
+      threadId,
+      ...(terminalId ? { terminalId } : {}),
+    });
+  },
+};
 function reportRoute() {
   const path = location.hash.slice(1);
   vscode.setState({ route: path, pinned: bootstrap.pinned });
@@ -189,48 +277,6 @@ function currentThreadTarget() {
   }
   return null;
 }
-
-(
-  window as unknown as {
-    __vs3CodeBridge?: {
-      openFile: (path: string, line?: number, column?: number) => void;
-      openDiff: (
-        threadId: ThreadId,
-        checkpointId: string,
-        path: string,
-        mode?: "checkpoint-change" | "checkpoint-to-working-tree",
-      ) => void;
-      openTerminal: (threadId: ThreadId, terminalId?: string) => void;
-    };
-  }
-).__vs3CodeBridge = {
-  openFile(path, line, column) {
-    const target = currentThreadTarget();
-    postToHost({
-      type: "openFile",
-      path,
-      ...(target ? { threadId: target.threadId } : {}),
-      ...(line !== undefined ? { line } : {}),
-      ...(column !== undefined ? { column } : {}),
-    });
-  },
-  openDiff(threadId, checkpointId, path, mode) {
-    postToHost({
-      type: "openDiff",
-      threadId,
-      checkpointId: checkpointId as Extract<PanelMessage, { type: "openDiff" }>["checkpointId"],
-      path,
-      ...(mode ? { mode } : {}),
-    });
-  },
-  openTerminal(threadId, terminalId) {
-    postToHost({
-      type: "openTerminal",
-      threadId,
-      ...(terminalId ? { terminalId } : {}),
-    });
-  },
-};
 
 window.addEventListener("message", (event: MessageEvent) => {
   if (!event.isTrusted || event.origin !== location.origin) return;

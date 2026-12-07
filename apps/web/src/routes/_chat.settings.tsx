@@ -17,6 +17,7 @@ import { useEnvironments } from "../state/environments";
 import { SettingsScopeNotice } from "../components/settings/SettingsScopeNotice";
 import { SETTINGS_DEVICE_ONLY_PATHS } from "../components/settings/SettingsScopeSentence";
 import { SettingsPageContainer } from "../components/settings/settingsLayout";
+import { vs3PresentationMode } from "../vs3CodeBridge";
 import { useRenderedSettingsPathname } from "../components/settings/useRenderedSettingsPathname";
 import {
   retainSettingsScope,
@@ -149,32 +150,41 @@ function SettingsContentLayout() {
       ? environment?.environmentId
       : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
+  const isVs3SettingsTab = import.meta.env.VS3CODE_WEBVIEW && vs3PresentationMode() === "settings";
 
-  return (
-    <AppRouteModal label={gt`Settings`}>
-      <div className="relative flex min-h-0 flex-1">
-        <SettingsSidebarNav pathname={navPathname} />
-        <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
-            <SettingsBreadcrumb pathname={pathname} />
-            <div className="ms-auto flex shrink-0 items-center gap-1">
-              {pathname === "/settings/general" ? (
-                <RestoreDeviceDefaultsButton
-                  onRestored={() => setRestoreSignal((value) => value + 1)}
-                />
-              ) : null}
-              <AppRouteModalClose />
-            </div>
-          </header>
-          <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
-            <SettingsScopeBoundary pathname={pathname}>
-              <Outlet />
-            </SettingsScopeBoundary>
+  const body = (
+    <div className="relative flex min-h-0 flex-1">
+      <SettingsSidebarNav pathname={navPathname} />
+      <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
+          <SettingsBreadcrumb pathname={pathname} />
+          <div className="ms-auto flex shrink-0 items-center gap-1">
+            {pathname === "/settings/general" ? (
+              <RestoreDeviceDefaultsButton
+                onRestored={() => setRestoreSignal((value) => value + 1)}
+              />
+            ) : null}
+            {isVs3SettingsTab ? null : <AppRouteModalClose />}
           </div>
+        </header>
+        <div key={`${contentScopeKey}:${restoreSignal}`} className="min-h-0 flex flex-1 flex-col">
+          <SettingsScopeBoundary pathname={pathname}>
+            <Outlet />
+          </SettingsScopeBoundary>
         </div>
       </div>
-    </AppRouteModal>
+    </div>
   );
+
+  if (isVs3SettingsTab) {
+    return (
+      <div data-vs3-settings-editor="" className="flex h-dvh min-h-0 w-full flex-1 bg-background">
+        {body}
+      </div>
+    );
+  }
+
+  return <AppRouteModal label={gt`Settings`}>{body}</AppRouteModal>;
 }
 
 function SettingsRouteLayout() {

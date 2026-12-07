@@ -27,8 +27,9 @@ import { json } from "effect/rpc/RpcSerialization";
 import type { VsCodeClientRuntime } from "../runtime/VsCodeClientRuntime.ts";
 import type { TrustGuard } from "../security/TrustGuard.ts";
 import {
-  PANEL_RPC_METHODS,
   PANEL_SCOPES,
+  SETTINGS_RPC_METHODS,
+  SETTINGS_SCOPES,
   isConversationCommand,
   panelDescriptor,
   publicSettings,
@@ -36,13 +37,13 @@ import {
 } from "./rpcPolicy.ts";
 import { decodeRpcFrame } from "./protocol.ts";
 
-type PanelTag = (typeof PANEL_RPC_METHODS)[number];
-type PanelRpc = Extract<RpcGroup.Rpcs<typeof WsRpcGroup>, { _tag: PanelTag }>;
-const panelRpcs = RpcGroup.make(
-  ...PANEL_RPC_METHODS.map((tag) => {
+type SettingsTag = (typeof SETTINGS_RPC_METHODS)[number];
+type SettingsRpc = Extract<RpcGroup.Rpcs<typeof WsRpcGroup>, { _tag: SettingsTag }>;
+const settingsRpcs = RpcGroup.make(
+  ...SETTINGS_RPC_METHODS.map((tag) => {
     const definition = WsRpcGroup.requests.get(tag);
     if (!definition) throw new Error(`Missing VS3 Code RPC contract: ${tag}`);
-    return definition as PanelRpc;
+    return definition as SettingsRpc;
   }),
 );
 
@@ -98,6 +99,7 @@ function publicConfig(config: ServerConfig, policy: PanelPolicy): ServerConfig {
 interface PanelPolicy {
   readonly environmentId: EnvironmentId;
   readonly threadId?: ThreadId;
+  readonly allowSettingsWrite?: boolean;
   readonly permitsProject: (id: ProjectId) => boolean;
   readonly permitsWorkspacePath: (path: string) => boolean;
   readonly trust: TrustGuard;
@@ -137,10 +139,11 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
         policy.trust.assertCanStartManagedServer();
         policy.trust.assertCanInvokeRpc(rpc._tag, payload);
         if (runtime.activeEnvironmentId !== policy.environmentId) return denied();
+        const allowedScopes: ReadonlyArray<string> = policy.allowSettingsWrite
+          ? SETTINGS_SCOPES
+          : PANEL_SCOPES;
         const required = clientRpcRequiredScopes(rpc._tag, payload);
-        return required.every((scope) => PANEL_SCOPES.some((allowed) => allowed === scope))
-          ? effect
-          : denied();
+        return required.every((scope) => allowedScopes.includes(scope)) ? effect : denied();
       } catch {
         const scope = clientRpcRequiredScopes(rpc._tag, payload)[0] ?? "orchestration:read";
         return Effect.fail(
@@ -153,7 +156,7 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
     }),
   );
 
-  const services = panelRpcs.toLayer({
+  const services = settingsRpcs.toLayer({
     [WS.serverProbe]: (query) => hostEffect(client[WS.serverProbe](query)),
     [WS.serverGetConfig]: (query) =>
       hostEffect(client[WS.serverGetConfig](query)).pipe(
@@ -260,9 +263,28 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
           ? hostEffect(client[ORCH.dispatchCommand](command))
           : denied();
       }
-      return verifyThread(command.threadId).pipe(
-        Effect.andThen(hostEffect(client[ORCH.dispatchCommand](command))),
-      );
+      if (command.type === "thread.fork") {
+        return policy.threadId === undefined
+          ? verifyThread(command.sourceThreadId).pipe(
+              Effect.andThen(hostEffect(client[ORCH.dispatchCommand](command))),
+            )
+          : denied();
+      }
+      return "threadId" in command
+        ? verifyThread(command.threadId).pipe(
+            Effect.andThen(hostEffect(client[ORCH.dispatchCommand](command))),
+          )
+        : denied();
+    },
+    [WS.serverUpdateSettings]: (input) => {
+      if (!policy.allowSettingsWrite) return denied();
+      policy.trust.assertCanRunWorkspaceWrite("updateSettings");
+      return hostEffect(client[WS.serverUpdateSettings](input));
+    },
+    [WS.serverUpsertKeybinding]: (input) => {
+      if (!policy.allowSettingsWrite) return denied();
+      policy.trust.assertCanRunWorkspaceWrite("upsertKeybinding");
+      return hostEffect(client[WS.serverUpsertKeybinding](input));
     },
   });
 
@@ -280,7 +302,7 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
     supportsNotifications: false,
     codecFor: json.codecFor,
   });
-  const serving = yield* RpcServer.make(panelRpcs, { disableFatalDefects: true }).pipe(
+  const serving = yield* RpcServer.make(settingsRpcs, { disableFatalDefects: true }).pipe(
     Effect.provide(Layer.merge(services, authorization)),
     Effect.provideService(RpcServer.Protocol, protocol),
     Effect.forkScoped,

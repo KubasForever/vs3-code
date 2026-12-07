@@ -1,7 +1,7 @@
 {
   "name": "vs3-code",
   "displayName": "VS3 Code",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "private": true,
   "description": "Unofficial open-source VS Code extension fork based on T3 Code for multi-agent orchestration.",
   "categories": [
@@ -26,7 +26,7 @@
     "test:extension-host": "vp pack && node test/extension-host/runTest.mjs",
     "build:webview": "cd ../web && vp build --config ../vscode/webview/vite.config.ts",
     "package:server": "node scripts/stage-server.mjs",
-    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.1-darwin-arm64.vsix"
+    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.2-darwin-arm64.vsix"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -52,9 +52,23 @@
           "title": "VS3 Code",
           "icon": "media/vs3code-activitybar.svg"
         }
+      ],
+      "secondarySidebar": [
+        {
+          "id": "vs3code-agent",
+          "title": "VS3 Code",
+          "icon": "media/vs3code-activitybar.svg"
+        }
       ]
     },
     "views": {
+      "vs3code-agent": [
+        {
+          "id": "vs3code.agentSidebar",
+          "name": "VS3 Code",
+          "type": "webview"
+        }
+      ],
       "vs3code": [
         {
           "id": "vs3code.environments",
@@ -108,9 +122,21 @@
     "commands": [
       {
         "command": "vs3code.openAgent",
-        "title": "Open Agent Workspace",
+        "title": "Open Agent",
         "category": "VS3 Code",
         "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "vs3code.openAgentExpanded",
+        "title": "Open Agent in Editor Tab",
+        "category": "VS3 Code",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "vs3code.openSettings",
+        "title": "Open Settings",
+        "category": "VS3 Code",
+        "icon": "$(settings-gear)"
       },
       {
         "command": "vs3code.openAgentBeside",
@@ -511,14 +537,16 @@
   },
   "activationEvents": [
     "onStartupFinished",
-    "onWebviewPanel:vs3code.agent"
+    "onView:vs3code.agentSidebar",
+    "onWebviewPanel:vs3code.agent",
+    "onWebviewPanel:vs3code.settings"
   ],
   "extensionKind": [
     "workspace"
   ],
   "icon": "media/vs3code-icon.png",
   "engines": {
-    "vscode": "^1.96.0"
+    "vscode": "^1.106.0"
   },
   "capabilities": {
     "untrustedWorkspaces": {

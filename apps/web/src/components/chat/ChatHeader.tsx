@@ -51,6 +51,8 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { vs3PresentationMode } from "../../vs3CodeBridge";
+import { Vs3SidebarHeader } from "./Vs3SidebarHeader";
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -269,6 +271,21 @@ export const ChatHeader = memo(function ChatHeader({
       closeRename();
     }
   };
+  if (import.meta.env.VS3CODE_WEBVIEW && vs3PresentationMode() === "sidebar") {
+    return (
+      <Vs3SidebarHeader
+        environmentId={activeThreadEnvironmentId}
+        threadId={activeThreadId}
+        title={activeThreadTitle}
+        isServerThread={isServerThread}
+        canOperate={canOperateThread}
+        onRenameCommit={commitRename}
+        onNewConversation={onNewThreadInProject}
+        onFindInThread={onFindInThread}
+      />
+    );
+  }
+
   return (
     <div
       ref={breadcrumbContainerRef}

@@ -45,6 +45,24 @@ describe("VS3 Code webview boundary", () => {
     expect(
       Option.isNone(decodePanelMessage({ type: "command", name: "workbench.action.reloadWindow" })),
     ).toBe(true);
+    expect(Option.getOrThrow(decodePanelMessage({ type: "openSettings" }))).toEqual({
+      type: "openSettings",
+    });
+    expect(
+      Option.getOrThrow(decodePanelMessage({ type: "openSettings", section: "providers" })),
+    ).toEqual({
+      type: "openSettings",
+      section: "providers",
+    });
+    expect(
+      Option.getOrThrow(
+        decodePanelMessage({ type: "openSplit", environmentId: "env-1", threadId: "t1" }),
+      ),
+    ).toEqual({
+      type: "openSplit",
+      environmentId: "env-1",
+      threadId: "t1",
+    });
   });
 
   it("permits scoped conversation actions and excludes checkpoint, terminal and provider administration", () => {
@@ -55,9 +73,29 @@ describe("VS3 Code webview boundary", () => {
     expect(
       isConversationCommand({ type: "thread.metadata.update", ...ids, worktreePath: "/tmp/other" }),
     ).toBe(false);
+    expect(isConversationCommand({ type: "thread.pin", ...ids })).toBe(true);
+    expect(isConversationCommand({ type: "thread.unpin", ...ids })).toBe(true);
+    expect(
+      isConversationCommand({
+        type: "thread.fork",
+        ...ids,
+        sourceThreadId: ThreadId.make("source-thread"),
+        createdBy: "user",
+      } as never),
+    ).toBe(true);
+    expect(
+      isConversationCommand({
+        type: "thread.fork",
+        ...ids,
+        sourceThreadId: ThreadId.make("source-thread"),
+        createdBy: "agent",
+      } as never),
+    ).toBe(false);
     expect(isConversationCommand({ type: "thread.delete", ...ids })).toBe(false);
+    expect(isConversationCommand({ type: "checkpoint.rollback", ...ids } as never)).toBe(false);
     expect(PANEL_RPC_METHODS).not.toContain("terminal.write");
     expect(PANEL_RPC_METHODS).not.toContain("server.updateSettings");
+    expect(PANEL_RPC_METHODS).not.toContain("server.upsertKeybinding");
   });
 
   it("keeps configured model instances eligible without forwarding provider credentials", () => {

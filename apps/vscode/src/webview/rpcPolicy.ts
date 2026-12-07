@@ -30,9 +30,15 @@ export const PANEL_RPC_METHODS = [
 
 export const PANEL_SCOPES = ["orchestration:read", "orchestration:operate"] as const;
 
-export function isConversationCommand(
-  command: OrchestrationV2Command,
-): command is Extract<OrchestrationV2Command, { readonly threadId: ThreadId }> {
+export const SETTINGS_RPC_METHODS = [
+  ...PANEL_RPC_METHODS,
+  WS.serverUpdateSettings,
+  WS.serverUpsertKeybinding,
+] as const;
+
+export const SETTINGS_SCOPES = [...PANEL_SCOPES, "settings:write"] as const;
+
+export function isConversationCommand(command: OrchestrationV2Command): boolean {
   switch (command.type) {
     case "thread.create":
       return (
@@ -46,6 +52,8 @@ export function isConversationCommand(
       );
     case "thread.metadata.update":
       return command.worktreePath === undefined && command.branch === undefined;
+    case "thread.fork":
+      return command.createdBy !== "agent";
     case "message.dispatch":
       return (
         command.createdBy !== "agent" &&
@@ -62,6 +70,8 @@ export function isConversationCommand(
       );
     case "thread.archive":
     case "thread.unarchive":
+    case "thread.pin":
+    case "thread.unpin":
     case "thread.runtime-mode.set":
     case "thread.interaction-mode.set":
     case "thread.model-selection.set":
