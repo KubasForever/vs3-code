@@ -104,3 +104,7 @@ The VS Code panel runs the upstream client over a local message transport. `Agen
 The [bridge architecture](WEBVIEW_BRIDGE_ARCHITECTURE.md) documents per-panel lifecycle and scope. The [test evidence](M3_TEST_EVIDENCE.md) distinguishes exercised checks from gates that require further proof.
 
 Project settings writes are restricted to the active managed environment and to projects associated with the current workspace. The host checks both the incoming and forwarded mutation scopes. It preserves withheld override fields when saving or resetting a project and projects only reviewed fields and provider enablement metadata. Project creation remains a native host action. The Settings bridge excludes project deletion, workspace root changes, and writes of arbitrary favicon paths.
+
+## Alpha 7 discovery and native thread defaults
+
+The extension intersects server-side history searches with associated project IDs and filters returned matches and thread summaries. An editor panel pinned to a single thread can search only that thread. Workspace file suggestions require a canonical associated root, and the response is filtered through the same path guard. Thread lifecycle commands remain scoped by target and the original server permission checks. The native thread command selects from the managed server's provider catalog and applies scoped project defaults after checking Workspace Trust and association.

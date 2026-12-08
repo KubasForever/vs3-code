@@ -102,3 +102,7 @@ Milestones are sequential, incremental, and designed to validate architectural a
 - **Alpha 6:** Centralized `VS3CODE_WEBVIEW` capability policy (`apps/web/src/vs3ExtensionCapabilities.ts`), Appearance removed with VS Code host theme exclusivity, non-theme controls relocated to Chat/Threads, Diffs consolidated into Git & pull requests, Environments/Maintenance/About consolidated into Runtime, unsupported standalone pages (`SnapShots`, `Browser`, `Devices`, `Scheduled tasks`, `Voice`, `Sharing & access`, `Keybindings`) hidden/replaced with native VS Code Keyboard Shortcuts (`contributes.keybindings`).
 
 - [Settings capability matrix](SETTINGS_CAPABILITY_MATRIX.md) and [verification report](M6_1_3_SETTINGS_RATIONALIZATION_REPORT.md) record the supported paths and open certification work. Minimum-engine, remote, Linux and Windows gates remain open.
+
+### M6.2 — Relevant Feature Parity (`0.1.0-alpha.7`)
+
+Phase A closed the assigned project settings and isolated provider validation issues. Alpha 7 adds guarded sidebar search, workspace discovery and thread operations. Installed certification remains open for parts of the approved scope. M7 remains gated by the open milestones in the [parity report](M6_2_FEATURE_PARITY_REPORT.md). Earlier M5 platform certification requirements still apply.

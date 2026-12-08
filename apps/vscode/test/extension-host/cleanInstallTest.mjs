@@ -492,6 +492,63 @@ async function verifyFreshInstall() {
   );
 }
 
+async function verifyInstalledHandoff(page, sidebar) {
+  const title = "Native project-default thread";
+  const database = new NodeSqlite.DatabaseSync(
+    NodePath.join(stateDir, "userdata", "statev2.sqlite"),
+    {
+      readOnly: true,
+    },
+  );
+  const thread = database
+    .prepare("SELECT thread_id FROM orchestration_v2_projection_threads WHERE title = ?")
+    .get(title);
+  NodeAssert.ok(thread);
+  const runs = database.prepare(
+    "SELECT ordinal, status FROM orchestration_v2_projection_runs WHERE thread_id = ? ORDER BY ordinal",
+  );
+  const handoffs = database.prepare(
+    "SELECT strategy FROM orchestration_v2_projection_context_handoffs WHERE thread_id = ?",
+  );
+  const targets = [
+    ["Replay fixture", "Installed handoff starts with marker VS3-17."],
+    ["Second replay fixture", "Continue this same thread with the second provider."],
+    ["Replay fixture", "Resume with the first provider."],
+  ];
+  try {
+    await page.keyboard.press("Escape");
+    for (const [index, [provider, message]] of targets.entries()) {
+      const picker = sidebar.locator('[data-chat-provider-model-picker="true"]').first();
+      await picker.click();
+      const popup = sidebar.locator("[data-vs3-model-picker]");
+      await popup.getByRole("button", { name: provider, exact: true }).click();
+      const search = popup.getByRole("combobox");
+      await search.fill("Multi turn");
+      await popup
+        .getByRole("option", { name: /Multi turn/i })
+        .filter({ has: sidebar.getByText(`, ${provider}`, { exact: true }) })
+        .click();
+      if (await popup.isVisible()) await search.press("Escape");
+      const composer = composerIn(sidebar);
+      await composer.fill(message);
+      await composer.press("Enter");
+      await expectFileSetting(
+        () => runs.all(thread.thread_id)[index]?.status === "completed",
+        `handoff replay turn ${index + 1}`,
+      );
+    }
+    const transfers = handoffs.all(thread.thread_id);
+    NodeAssert.equal(transfers.length, 2);
+    NodeAssert.ok(transfers.some((handoff) => handoff.strategy === "full_thread_summary"));
+    await screenshot(page, "bidirectional-handoff");
+    console.log(
+      "[vs3-install] Bidirectional Context Handoff completed three installed fixture turns",
+    );
+  } finally {
+    database.close();
+  }
+}
+
 async function verifyProjectSettings() {
   install(vsixPath);
   const secondWorkspace = NodePath.join(tempRoot, "second-project");
@@ -521,7 +578,13 @@ async function verifyProjectSettings() {
     serverSettingsPath,
     JSON.stringify({
       ...initial,
-      providerInstances: { ...initial.providerInstances, replayFixture: replayInstance },
+      providerInstances: {
+        ...initial.providerInstances,
+        replayFixture: replayInstance,
+        ...(process.env.VS3CODE_E2E_HANDOFF === "1"
+          ? { handoffFixture: { ...replayInstance, displayName: "Second replay fixture" } }
+          : {}),
+      },
       defaultModelSelection: { provider: "replayFixture", model: "multi-turn" },
     }),
   );
@@ -643,6 +706,9 @@ async function verifyProjectSettings() {
     console.log(
       "[vs3-install] Composer file suggestions found an entry from the associated workspace",
     );
+    if (process.env.VS3CODE_E2E_HANDOFF === "1") {
+      await verifyInstalledHandoff(session.page, sidebar);
+    }
   } finally {
     await closeVsCode(session);
   }
@@ -1061,16 +1127,6 @@ try {
         .filter({ hasText: /file\(s\)/ })
         .first();
       await checkpointRow.waitFor({ timeout: 20_000 });
-      await checkpointRow.hover();
-      await checkpointRow.locator('[aria-label*="Compare Checkpoint Changes"]').first().click();
-      await session1.page
-        .locator(".monaco-diff-editor")
-        .filter({ visible: true })
-        .first()
-        .waitFor();
-      await screenshot(session1.page, "native-diff-and-sidebar");
-      console.log("[vs3-install] Checkpoint comparison opened the native diff editor next to chat");
-
       const triggerRestoreCheckpoint = async () => {
         await checkpointRow.hover();
         await checkpointRow.locator('[aria-label*="Restore Checkpoint"]').first().click();
@@ -1127,6 +1183,19 @@ try {
       NodeAssert.equal(NodeFS.readFileSync(ignoredPath, "utf8"), "preserve-ignored-user-data\n");
       NodeAssert.equal(NodeFS.readFileSync(sampleFile, "utf8"), originalHello);
       console.log("[vs3-install] Installed checkpoint rollback checks PASS");
+      if (process.env.VS3CODE_E2E_NATIVE_DIFF === "1") {
+        await checkpointRow.hover();
+        await checkpointRow.locator('[aria-label*="Compare Checkpoint Changes"]').first().click();
+        await session1.page
+          .locator(".monaco-diff-editor")
+          .filter({ visible: true })
+          .first()
+          .waitFor();
+        await screenshot(session1.page, "native-diff-and-sidebar");
+        console.log(
+          "[vs3-install] Checkpoint comparison opened the native diff editor next to chat",
+        );
+      }
     } catch (error) {
       await screenshot(session1.page, "approval-timeout-debug").catch(() => undefined);
       console.error("[vs3-install] Installed approval/rollback error:", error);

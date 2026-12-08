@@ -20,19 +20,9 @@ Project-scoped configuration has exactly two write paths in T3 Code:
 | Project configuration overrides     | `WS_METHODS.serverUpdateSettings` with `projectSettingsOverrides: Record<ProjectId, entry \| null>` | Refused           | `SETTINGS_KEYS` in the bridge did not list `projectSettingsOverrides`, so `panelSettingsScopes` returned `null` and every save denied. |
 | Project identity and folder actions | `WS_METHODS.projectsMutate` with `project.update` / `project.delete`                                | Refused           | `projectsMutate` was not in `SETTINGS_RPC_METHODS` at all, so the request never reached the server.                                    |
 
-The read side was also wrong, which matters because an override is written as a **whole entry**:
-`publicSettings` projected only `defaultModelSelection` and `providerInstances` out of each stored
-override. Saving one control therefore rebuilt the entry from a trimmed copy and erased every other
-key the panel had not seen. That is a latent data-loss defect in the Alpha 6 bridge, not a policy
-choice.
+The Alpha 6 read projection exposed only `defaultModelSelection` and provider enablement metadata. The upstream Settings planner builds whole entries, so simply admitting its writes would replace fields that the panel could not see. The host now merges reviewed writes with the authoritative stored entry and preserves withheld fields during reset.
 
-`PROJECT_SCOPED_SERVER_SETTING_KEYS` (contracts) defines 29 keys that a project can override. No
-other RPC writes project-scoped configuration: `ProjectMutation` carries no settings, and
-`ProviderInstanceMutation` is environment-scoped with no project field.
-
-Not an RPC allowlist problem alone: `projectSettingsOverrides` was absent from the allowlist **and**
-the read projection was lossy **and** `projectsMutate` was outside the settings session. All three
-are fixed.
+`PROJECT_SCOPED_SERVER_SETTING_KEYS` defines the 29 project override keys. `ProjectMutation` handles project identity and folder metadata. `ProviderInstanceMutation` remains environment scoped.
 
 ## H02 — supported project-scoped reads and writes work
 
