@@ -111,3 +111,12 @@ Before updating the base, inspect changes to `apps/web/vite.config.ts`, `apps/we
 git diff --stat 886f8e20d2c706867ec29f0a7a21ccdd1f0765f8 -- apps/web apps/server packages
 git diff --check
 ```
+
+## M6.1.3 Native Settings Rationalization Divergence
+
+In `0.1.0-alpha.6`, VS3 Code adds a guarded `VS3CODE_WEBVIEW` presentation layer without modifying standalone desktop/web behavior:
+
+- `apps/web/src/vs3ExtensionCapabilities.ts`: centralized capability policy (8-category IA, route redirects, search filtering/relocation, excluded theme shortcuts).
+- `apps/web/src/components/settings/Vs3RelocatedSettings.tsx`: non-theme presentation controls relocated to Chat and Threads.
+- Guarded `isVs3ExtensionWebview()` / `import.meta.env.VS3CODE_WEBVIEW` branches in `settingsSearch.ts`, `SettingsPanels.tsx`, `SourceControlSettings.tsx`, `ConnectionsSettings.tsx`, `CommandPalette.tsx`, `commandPaletteCommands.ts`, `ChatComposer.tsx`, and `useTheme.ts`.
+- Native `contributes.commands` (38 total) and `contributes.keybindings` (10 scoped shortcuts) in `apps/vscode/package.json`.

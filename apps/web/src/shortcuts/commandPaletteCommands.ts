@@ -73,42 +73,48 @@ export function installCommandPaletteCommands(
 
   const disposeCommands = registerCommands(
     {
-      "appearance.cycle": (event) => {
-        consume(event);
-        if (event.repeat) return;
-        const { appearanceMode } = getThemeSnapshot();
-        const index = APPEARANCE_OPTIONS.findIndex((option) => option.mode === appearanceMode);
-        const nextMode = APPEARANCE_OPTIONS[(index + 1) % APPEARANCE_OPTIONS.length]!.mode;
-        if (!setAppearanceMode(nextMode)) {
-          notifyThemeSaveFailure();
-          return;
-        }
-        toastManager.add({
-          id: "appearance-cycle",
-          title: m(
-            msg`${select(
-              { mode: nextMode },
-              {
-                system: "Appearance: System",
-                light: "Appearance: Light",
-                other: "Appearance: Dark",
-              },
-            )}`,
-          ),
-          timeout: 1500,
-        });
-      },
-      "theme.select": (event) => {
-        consume(event);
-        if (event.repeat) return;
-        dispatchCommandPalette({ _tag: "OpenChangeTheme" });
-      },
-      "themeEditor.toggle": (event) => {
-        consume(event);
-        if (event.repeat) return;
-        const { theme, themeHalves, resolvedTheme } = getThemeSnapshot();
-        toggleThemeEditorForTheme({ theme, themeHalves, initialAppearance: resolvedTheme });
-      },
+      ...(import.meta.env.VS3CODE_WEBVIEW
+        ? {}
+        : {
+            "appearance.cycle": (event) => {
+              consume(event);
+              if (event.repeat) return;
+              const { appearanceMode } = getThemeSnapshot();
+              const index = APPEARANCE_OPTIONS.findIndex(
+                (option) => option.mode === appearanceMode,
+              );
+              const nextMode = APPEARANCE_OPTIONS[(index + 1) % APPEARANCE_OPTIONS.length]!.mode;
+              if (!setAppearanceMode(nextMode)) {
+                notifyThemeSaveFailure();
+                return;
+              }
+              toastManager.add({
+                id: "appearance-cycle",
+                title: m(
+                  msg`${select(
+                    { mode: nextMode },
+                    {
+                      system: "Appearance: System",
+                      light: "Appearance: Light",
+                      other: "Appearance: Dark",
+                    },
+                  )}`,
+                ),
+                timeout: 1500,
+              });
+            },
+            "theme.select": (event) => {
+              consume(event);
+              if (event.repeat) return;
+              dispatchCommandPalette({ _tag: "OpenChangeTheme" });
+            },
+            "themeEditor.toggle": (event) => {
+              consume(event);
+              if (event.repeat) return;
+              const { theme, themeHalves, resolvedTheme } = getThemeSnapshot();
+              toggleThemeEditorForTheme({ theme, themeHalves, initialAppearance: resolvedTheme });
+            },
+          }),
       "usage.open": (event) => {
         consume(event);
         if (event.repeat) return;

@@ -104,6 +104,31 @@ window.addEventListener("message", (event: MessageEvent) => {
     window.location.hash = message.route;
     return;
   }
+  if (message.type === "vs3Action") {
+    switch (message.action) {
+      case "history":
+        document.querySelector<HTMLElement>('[data-vs3-action="history"]')?.click();
+        return;
+      case "search":
+        document.querySelector<HTMLElement>('[data-vs3-action="search"]')?.click();
+        return;
+      case "model-picker":
+        document
+          .querySelector<HTMLElement>(
+            '[data-chat-composer-overlay] [data-chat-provider-model-picker="true"]',
+          )
+          ?.click();
+        return;
+      case "focus-composer":
+        document
+          .querySelector<HTMLElement>(
+            '[data-chat-composer-overlay] [contenteditable="true"], [data-chat-composer-overlay] textarea',
+          )
+          ?.focus();
+        return;
+    }
+    return;
+  }
   const socket = sockets.get(message.id);
   if (!socket) return;
   if (message.type === "opened") {

@@ -16,6 +16,14 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
+import {
+  isVs3ExtensionWebview,
+  isVs3SearchItemAllowed,
+  resolveVs3SettingsRedirect,
+  VS3_RELOCATED_SEARCH_ROUTES,
+  VS3_SETTINGS_LABEL_OVERRIDES,
+  VS3_SETTINGS_NAV_GROUPS,
+} from "../../vs3ExtensionCapabilities";
 
 export type SettingsPath =
   | "/settings/projects"
@@ -125,13 +133,20 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/about": msg("About"),
   "/settings/voice": msg("Voice"),
   "/settings/archived": msg("Archive"),
+  ...(isVs3ExtensionWebview() ? VS3_SETTINGS_LABEL_OVERRIDES : {}),
 };
 
 /** Sidebar labels; an entry of its own lets a translator shorten one below its page title. */
 export const SETTINGS_NAV_LABELS: Readonly<Record<SettingsPath, string | Msg>> = {
   ...SETTINGS_SECTION_LABELS,
-  "/settings/source-control": msg({ context: "settings navigation item" })`Source control & issues`,
-  "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
+  ...(isVs3ExtensionWebview()
+    ? {}
+    : {
+        "/settings/source-control": msg({
+          context: "settings navigation item",
+        })`Source control & issues`,
+        "/settings/access": msg({ context: "settings navigation item" })`Sharing & access`,
+      }),
 };
 
 type SettingsNavGroup = {
@@ -189,6 +204,9 @@ export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
   hasMcpGatewayEnvironment: boolean,
 ) {
+  if (isVs3ExtensionWebview()) {
+    return VS3_SETTINGS_NAV_GROUPS as unknown as ReturnType<typeof navGroupsWithout>;
+  }
   return NAV_GROUPS_BY_AVAILABILITY[
     `${hasSecretProvidersEnvironment ? 1 : 0}${hasMcpGatewayEnvironment ? 1 : 0}`
   ]!;
@@ -1675,6 +1693,8 @@ const MOVED_SECTION_ANCHORS: ReadonlyMap<string, SettingsPath> = new Map([
 
 /** Where an old settings link now lives. Its anchor finds the page its row moved to. */
 export function movedSettingsPath(pathname: string, hash: string): SettingsPath | null {
+  const vs3Redirect = resolveVs3SettingsRedirect(pathname);
+  if (vs3Redirect) return vs3Redirect as SettingsPath;
   if (!SPLIT_SETTINGS_PATHS.has(pathname)) return null;
   const items: readonly SettingsSearchItem[] = SETTINGS_SEARCH_ITEMS;
   const anchored = hash
@@ -1800,13 +1820,21 @@ export function settingsForThisPlatform(
   items: ReadonlyArray<SettingsSearchItem>,
 ): ReadonlyArray<SettingsSearchItem> {
   const platform = typeof navigator === "undefined" ? "" : navigator.platform;
-  return items.filter(
-    (item) =>
-      (isElectron || item.desktopOnly !== true) &&
-      (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
-      (!item.macOnly || isMacPlatform(platform)) &&
-      (!item.windowsOnly || isWindowsPlatform(platform)),
-  );
+  const vs3Extension = isVs3ExtensionWebview();
+  return items
+    .filter(
+      (item) =>
+        (isElectron || item.desktopOnly !== true) &&
+        (!item.releaseChannelOnly || isElectron || HOSTED_APP_CHANNEL !== null) &&
+        (!item.macOnly || isMacPlatform(platform)) &&
+        (!item.windowsOnly || isWindowsPlatform(platform)) &&
+        (!vs3Extension || isVs3SearchItemAllowed(item)),
+    )
+    .map((item) => {
+      if (!vs3Extension) return item;
+      const relocated = VS3_RELOCATED_SEARCH_ROUTES[item.id];
+      return relocated ? { ...item, to: relocated as SettingsPath } : item;
+    });
 }
 
 function titleMatchRank(title: string, query: string, queryTokens: ReadonlyArray<string>): number {

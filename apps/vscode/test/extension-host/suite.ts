@@ -42,6 +42,10 @@ const EXPECTED_COMMANDS = [
   "vs3code.openAgentTerminal",
   "vs3code.terminateAgentTerminal",
   "vs3code.openWorktreeWindow",
+  "vs3code.openHistory",
+  "vs3code.searchConversations",
+  "vs3code.focusComposer",
+  "vs3code.openModelPicker",
 ] as const;
 
 function isPidAlive(pid: number): boolean {

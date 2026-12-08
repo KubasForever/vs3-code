@@ -1844,10 +1844,11 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  actionItems.push(changeThemeItem);
-  actionItems.push(changeAppearanceItem);
-
-  actionItems.push(themeEditorItem);
+  if (!import.meta.env.VS3CODE_WEBVIEW) {
+    actionItems.push(changeThemeItem);
+    actionItems.push(changeAppearanceItem);
+    actionItems.push(themeEditorItem);
+  }
 
   if (environments.some((environment) => environment.serverConfig !== null)) {
     actionItems.push({

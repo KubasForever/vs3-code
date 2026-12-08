@@ -34,9 +34,12 @@ interface ThreadLocation {
   readonly threadId: ThreadId;
 }
 
+export type SidebarHostAction = "history" | "search" | "focus-composer" | "model-picker";
+
 interface MountedSurface {
   navigate(route: string): void;
   attachContext(items: ReadonlyArray<unknown>, focusComposer?: boolean): void;
+  triggerAction(action: SidebarHostAction): void;
   getRoute(): string;
 }
 
@@ -212,6 +215,11 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
       );
     }
     await vscode.commands.executeCommand(`${AGENT_SIDEBAR_VIEW_ID}.focus`);
+  }
+
+  async triggerSidebarAction(action: SidebarHostAction): Promise<void> {
+    await this.openSidebar();
+    this.#sidebar?.triggerAction(action);
   }
 
   async openSettings(section?: string): Promise<void> {
@@ -712,6 +720,9 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
       navigate,
       attachContext: (items, focusComposer = false) => {
         send({ type: "attachContext", items, focusComposer });
+      },
+      triggerAction: (action) => {
+        send({ type: "vs3Action", action });
       },
       getRoute: () => route,
     };

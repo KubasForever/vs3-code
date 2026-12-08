@@ -58,6 +58,9 @@ import { type AddEnvironmentPrefill, addEnvironmentPrefillAtom } from "~/state/l
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
+import { isVs3ExtensionWebview } from "../../vs3ExtensionCapabilities";
+import { MaintenanceSettingsPanel } from "./SettingsPanels";
+import { APP_DISPLAY_NAME, APP_VERSION } from "../../branding";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { Input } from "../ui/input";
@@ -184,10 +187,32 @@ function LocalVersionStatusLabel() {
 
 /** Environments lists the machines this app connects to; access covers who may reach one of them. */
 export function ConnectionsSettings({ view }: { readonly view: "environments" | "access" }) {
+  if (isVs3ExtensionWebview() && view === "environments") {
+    return <Vs3RuntimeSettingsPanel />;
+  }
   return view === "access" ? (
     <AccessSettings />
   ) : (
     <ConnectionsSettingsContent view="environments" accessEnvironmentId={null} />
+  );
+}
+
+function Vs3RuntimeSettingsPanel() {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  return (
+    <>
+      <MaintenanceSettingsPanel />
+      <SettingsPageContainer>
+        <SettingsSection id="runtime-info" title={gt`Runtime`}>
+          <SettingsRow
+            {...setting("app-version")}
+            description={APP_DISPLAY_NAME}
+            control={<span className="font-mono text-xs text-muted-foreground">{APP_VERSION}</span>}
+          />
+        </SettingsSection>
+      </SettingsPageContainer>
+    </>
   );
 }
 

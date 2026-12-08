@@ -1,7 +1,7 @@
 {
   "name": "vs3-code",
   "displayName": "VS3 Code",
-  "version": "0.1.0-alpha.5",
+  "version": "0.1.0-alpha.6",
   "private": true,
   "description": "Unofficial open-source VS Code extension fork based on T3 Code for multi-agent orchestration.",
   "categories": [
@@ -26,7 +26,7 @@
     "test:extension-host": "vp pack && node test/extension-host/runTest.mjs",
     "build:webview": "cd ../web && vp build --config ../vscode/webview/vite.config.ts",
     "package:server": "node scripts/stage-server.mjs",
-    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.5-darwin-arm64.building.vsix && mv -f ../../release/vs3-code-0.1.0-alpha.5-darwin-arm64.building.vsix ../../release/vs3-code-0.1.0-alpha.5-darwin-arm64.vsix"
+    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.6-darwin-arm64.building.vsix && mv -f ../../release/vs3-code-0.1.0-alpha.6-darwin-arm64.building.vsix ../../release/vs3-code-0.1.0-alpha.6-darwin-arm64.vsix"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -323,6 +323,88 @@
         "command": "vs3code.openWorktreeWindow",
         "title": "Open Thread Worktree in New Window",
         "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.openHistory",
+        "title": "Open Conversation History",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.searchConversations",
+        "title": "Search Conversations",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.focusComposer",
+        "title": "Focus Agent Composer",
+        "category": "VS3 Code"
+      },
+      {
+        "command": "vs3code.openModelPicker",
+        "title": "Open Model Picker",
+        "category": "VS3 Code"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "vs3code.openAgent",
+        "key": "ctrl+alt+a",
+        "mac": "cmd+alt+a",
+        "when": "!vs3code.restricted"
+      },
+      {
+        "command": "vs3code.createThread",
+        "key": "ctrl+alt+n",
+        "mac": "cmd+alt+n",
+        "when": "focusedView == 'vs3code.agentSidebar' && vs3code.connected && !vs3code.restricted"
+      },
+      {
+        "command": "vs3code.openHistory",
+        "key": "ctrl+alt+h",
+        "mac": "cmd+alt+h",
+        "when": "focusedView == 'vs3code.agentSidebar' && vs3code.connected && !vs3code.restricted"
+      },
+      {
+        "command": "vs3code.searchConversations",
+        "key": "ctrl+alt+f",
+        "mac": "cmd+alt+f",
+        "when": "focusedView == 'vs3code.agentSidebar' && vs3code.connected && !vs3code.restricted"
+      },
+      {
+        "command": "vs3code.focusComposer",
+        "key": "ctrl+alt+i",
+        "mac": "cmd+alt+i",
+        "when": "vs3code.connected && !vs3code.restricted"
+      },
+      {
+        "command": "vs3code.openModelPicker",
+        "key": "ctrl+alt+m",
+        "mac": "cmd+alt+m",
+        "when": "focusedView == 'vs3code.agentSidebar' && vs3code.connected && !vs3code.restricted"
+      },
+      {
+        "command": "vs3code.openSettings",
+        "key": "ctrl+alt+,",
+        "mac": "cmd+alt+,",
+        "when": "focusedView == 'vs3code.agentSidebar' && !vs3code.restricted"
+      },
+      {
+        "command": "vs3code.cancelActiveTurn",
+        "key": "ctrl+alt+x",
+        "mac": "cmd+alt+x",
+        "when": "vs3code.connected && !vs3code.restricted"
+      },
+      {
+        "command": "vs3code.addSelectionToContext",
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k",
+        "when": "editorTextFocus && vs3code.connected && !vs3code.restricted"
+      },
+      {
+        "command": "vs3code.addCurrentFileToContext",
+        "key": "ctrl+alt+u",
+        "mac": "cmd+alt+u",
+        "when": "editorTextFocus && vs3code.connected && !vs3code.restricted"
       }
     ],
     "menus": {

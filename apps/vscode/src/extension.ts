@@ -471,6 +471,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     vscode.commands.registerCommand("vs3code.openSettings", (section?: string) =>
       runIdeAction("openSettings", () => agentPanels.openSettings(section)),
     ),
+    vscode.commands.registerCommand("vs3code.openHistory", () =>
+      runIdeAction("openHistory", () => agentPanels.triggerSidebarAction("history")),
+    ),
+    vscode.commands.registerCommand("vs3code.searchConversations", () =>
+      runIdeAction("searchConversations", () => agentPanels.triggerSidebarAction("search")),
+    ),
+    vscode.commands.registerCommand("vs3code.focusComposer", () =>
+      runIdeAction("focusComposer", () => agentPanels.triggerSidebarAction("focus-composer")),
+    ),
+    vscode.commands.registerCommand("vs3code.openModelPicker", () =>
+      runIdeAction("openModelPicker", () => agentPanels.triggerSidebarAction("model-picker")),
+    ),
     vscode.commands.registerCommand("vs3code.openActiveThread", () =>
       runIdeAction("openActiveThread", async () => {
         const loc = activeThreadLocation();

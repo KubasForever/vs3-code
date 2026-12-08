@@ -16,7 +16,7 @@ const repoRoot = NodePath.resolve(extensionDir, "../..");
 const alpha5VsixPath = NodePath.resolve(
   repoRoot,
   "release",
-  "vs3-code-0.1.0-alpha.5-darwin-arm64.vsix",
+  "vs3-code-0.1.0-alpha.6-darwin-arm64.vsix",
 );
 const alpha3VsixPath = NodePath.resolve(
   repoRoot,
@@ -30,7 +30,9 @@ const cliExecutable =
   process.env.VS3CODE_VSCODE_CLI ||
   "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
 const evidenceDir = NodePath.resolve(
-  process.env.VS3CODE_M612_EVIDENCE_DIR || NodePath.join(repoRoot, "release", "evidence", "m612"),
+  process.env.VS3CODE_M613_EVIDENCE_DIR ||
+    process.env.VS3CODE_M612_EVIDENCE_DIR ||
+    NodePath.join(repoRoot, "release", "evidence", "m613"),
 );
 
 NodeAssert.ok(NodeFS.existsSync(alpha5VsixPath), `Missing Alpha 5 VSIX at ${alpha5VsixPath}`);
@@ -438,22 +440,74 @@ for (const theme of themesToTest) {
         path: NodePath.join(evidenceDir, "alpha5-stale-storage-reloaded.png"),
       });
 
-      // Capture all required Settings pages
+      // Verify rationalized 8-category Settings IA and absence of removed standalone pages
+      const navText = await reloadedSettings.locator("[data-vs3-settings-editor] nav").innerText();
+      for (const removedLabel of [
+        "Appearance",
+        "Keybindings",
+        "SnapShots",
+        "Browser",
+        "Devices",
+        "Scheduled tasks",
+        "Voice",
+        "Sharing & access",
+      ]) {
+        NodeAssert.ok(
+          !navText.includes(removedLabel),
+          `Removed category "${removedLabel}" must not appear in Settings nav`,
+        );
+      }
+
+      // Verify Settings search excludes Appearance / Color scheme / Keybindings
+      await reloadedSettings.getByText("Search", { exact: true }).first().click();
+      const searchInput = reloadedSettings.locator("[data-vs3-settings-editor] nav input").first();
+      await searchInput.fill("Color scheme");
+      await session.page.waitForTimeout(200);
+      NodeAssert.equal(
+        await reloadedSettings
+          .locator("[data-vs3-settings-editor] nav")
+          .getByText("Color scheme", { exact: true })
+          .count(),
+        0,
+        "Color scheme must be absent from Settings search",
+      );
+      await searchInput.fill("Composer context");
+      await session.page.waitForTimeout(200);
+      await session.page.screenshot({
+        path: NodePath.join(evidenceDir, "alpha6-settings-search.png"),
+      });
+      await searchInput.fill("");
+      await session.page.keyboard.press("Escape");
+
+      // Direct navigation to #/settings/appearance must safely redirect to #/settings/general
+      await reloadedSettings.locator("body").evaluate(() => {
+        window.location.hash = "#/settings/appearance";
+      });
+      await session.page.waitForTimeout(300);
+      const redirectedHash = await reloadedSettings
+        .locator("body")
+        .evaluate(() => window.location.hash);
+      NodeAssert.ok(
+        redirectedHash.startsWith("#/settings/general"),
+        `Expected #/settings/appearance redirect to #/settings/general, got ${redirectedHash}`,
+      );
+
+      // Capture all 8 rationalized Settings pages
       const pageNavs = [
         { label: "General", slug: "general" },
-        { label: "Appearance", slug: "appearance" },
         { label: "Chat", slug: "chat" },
         { label: "Providers", slug: "providers" },
-        { label: "Keybindings", slug: "keybindings" },
+        { label: "Threads", slug: "threads" },
         { label: "Projects", slug: "projects" },
+        { label: "Git & pull requests", slug: "git-pull-requests" },
         { label: "Worktrees", slug: "worktrees" },
-        { label: "Environments", slug: "environments" },
+        { label: "Runtime", slug: "runtime" },
       ];
       for (const navItem of pageNavs) {
         await reloadedSettings.getByText(navItem.label, { exact: true }).first().click();
         await session.page.waitForTimeout(350);
         await session.page.screenshot({
-          path: NodePath.join(evidenceDir, `alpha5-page-${navItem.slug}.png`),
+          path: NodePath.join(evidenceDir, `alpha6-page-${navItem.slug}.png`),
         });
         results.pages.push(navItem.slug);
       }

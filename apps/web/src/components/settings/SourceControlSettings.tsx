@@ -55,6 +55,8 @@ import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operatio
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { sourceControlIcon } from "~/sourceControlPresentation";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { isVs3ExtensionWebview } from "../../vs3ExtensionCapabilities";
+import { DiffsSettingsPanel } from "./SettingsPanels";
 
 const EMPTY_DISCOVERY_RESULT: SourceControlDiscoveryResult = {
   versionControlSystems: [],
@@ -648,11 +650,12 @@ export function SourceControlSettingsPanel() {
           onScan={handleScan}
         />
       )}
-      {environmentId === null ? null : (
+      {environmentId === null || isVs3ExtensionWebview() ? null : (
         <IssueTrackerSettings key={environmentId} environmentId={environmentId} />
       )}
 
       <SourceControlWritingSettingsSection />
+      {isVs3ExtensionWebview() ? <DiffsSettingsPanel /> : null}
     </SettingsPageContainer>
   );
 }

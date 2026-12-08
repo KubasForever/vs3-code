@@ -96,3 +96,7 @@ Milestones are sequential, incremental, and designed to validate architectural a
   - `vsce package` produces valid `.vsix` installing cleanly into a fresh VS Code profile (`code --install-extension`).
   - Trademark & license audit confirms zero T3 Tools marks, logos, or `t3.codes` endpoints in distributed VSIX artifacts.
   - `git fetch upstream && git merge --no-commit --no-ff upstream/main` dry-run demonstrates minimal/zero conflicts in core packages.
+
+### M6.1.3 — Native Settings Rationalization (`0.1.0-alpha.6`)
+
+- **Complete:** Centralized `VS3CODE_WEBVIEW` capability policy (`apps/web/src/vs3ExtensionCapabilities.ts`), Appearance removed with VS Code host theme exclusivity, non-theme controls relocated to Chat/Threads, Diffs consolidated into Git & pull requests, Environments/Maintenance/About consolidated into Runtime, unsupported standalone pages (`SnapShots`, `Browser`, `Devices`, `Scheduled tasks`, `Voice`, `Sharing & access`, `Keybindings`) hidden/replaced with native VS Code Keyboard Shortcuts (`contributes.keybindings`).
