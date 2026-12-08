@@ -192,12 +192,12 @@ async function launchVsCode() {
     });
   });
   const browser = await chromium.connectOverCDP(debuggerUrl);
-  const context = browser.contexts()[0];
   let page;
-  for (let i = 0; i < 40; i++) {
-    page = context.pages().find((p) => p.url().includes("workbench")) ?? context.pages()[0];
+  for (let i = 0; i < 100; i++) {
+    const pages = browser.contexts()[0]?.pages() ?? [];
+    page = pages.find((p) => p.url().includes("workbench")) ?? pages[0];
     if (page) break;
-    await new Promise((r) => setTimeout(r, 200));
+    await new Promise((r) => setTimeout(r, 250));
   }
   NodeAssert.ok(page, "Workbench page did not open");
   return { child, browser, page };
@@ -290,9 +290,7 @@ async function inspectSettingsStyles(settingsFrame) {
     const html = document.documentElement;
     const body = document.body;
     const nav = document.querySelector("[data-vs3-settings-editor] nav");
-    const heading = document.querySelector(
-      "[data-vs3-settings-editor] h2, [data-vs3-settings-editor] h3",
-    );
+    const heading = document.querySelector("[data-vs3-settings-editor] h2");
     const providerName = Array.from(document.querySelectorAll("span, div, p")).find(
       (el) => el.textContent?.trim() === "Codex",
     );
@@ -324,7 +322,17 @@ async function inspectSettingsStyles(settingsFrame) {
         : null,
       rowBorderColor: row ? getComputedStyle(row).borderBottomColor : null,
       rowBorderLuminance: row
-        ? Number(relLuminance(toRgba(getComputedStyle(row).borderBottomColor)).toFixed(3))
+        ? (() => {
+            const b = toRgba(getComputedStyle(row).borderBottomColor);
+            const bgRgba = toRgba(bg);
+            return Number(
+              relLuminance({
+                r: Math.round(b.r * b.a + bgRgba.r * (1 - b.a)),
+                g: Math.round(b.g * b.a + bgRgba.g * (1 - b.a)),
+                b: Math.round(b.b * b.a + bgRgba.b * (1 - b.a)),
+              }).toFixed(3),
+            );
+          })()
         : null,
       switchWidth: sw ? Math.round(sw.getBoundingClientRect().width) : null,
       switchHeight: sw ? Math.round(sw.getBoundingClientRect().height) : null,
@@ -460,7 +468,7 @@ for (const theme of themesToTest) {
       await session.page.screenshot({
         path: NodePath.join(evidenceDir, "alpha5-page-codex-config.png"),
       });
-      await reloadedSettings.getByText("Antigravity", { exact: false }).first().click();
+      await reloadedSettings.getByRole("button", { name: "Select Antigravity" }).first().click();
       await session.page.waitForTimeout(300);
       await session.page.screenshot({
         path: NodePath.join(evidenceDir, "alpha5-page-antigravity-config.png"),
