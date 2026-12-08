@@ -7,8 +7,9 @@
 The frozen ledger is complete, every previously unverified row was investigated, six provider rows now
 carry reproducible adapter evidence, one refused bridge capability was implemented, the changed-source
 suite passes, and the candidate artifact was built twice with byte-identical output and certified by
-fresh install and upgrade runs. Thirty-two relevant rows still lack the installed-extension evidence
-the milestone requires, so full readiness is not claimed and M7 stays gated.
+fresh install and upgrade runs. Thirty-six relevant rows are still unresolved or lack the installed
+proof this milestone requires (25 open partial, 1 thin partial, 1 implemented-unverified, 6
+implemented-not-verified, 3 blocked), so full readiness is not claimed and M7 stays gated.
 
 ## What this milestone changed
 
