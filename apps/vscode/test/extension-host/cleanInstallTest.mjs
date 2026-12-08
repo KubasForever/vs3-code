@@ -16,9 +16,9 @@ const repoRoot = NodePath.resolve(extensionDir, "../..");
 const previousVsixPath = NodePath.resolve(
   repoRoot,
   "release",
-  "vs3-code-0.1.0-alpha.3-darwin-arm64.vsix",
+  "vs3-code-0.1.0-alpha.4-darwin-arm64.vsix",
 );
-const vsixPath = NodePath.resolve(repoRoot, "release", "vs3-code-0.1.0-alpha.4-darwin-arm64.vsix");
+const vsixPath = NodePath.resolve(repoRoot, "release", "vs3-code-0.1.0-alpha.5-darwin-arm64.vsix");
 const executable =
   process.env.VS3CODE_VSCODE_EXECUTABLE ||
   "/Applications/Visual Studio Code.app/Contents/MacOS/Code";
@@ -546,7 +546,7 @@ try {
     "--list-extensions",
     "--show-versions",
   ]);
-  NodeAssert.match(installed, /kubasforever\.vs3-code@0\.1\.0-alpha\.4/);
+  NodeAssert.match(installed, /kubasforever\.vs3-code@0\.1\.0-alpha\.5/);
   const savedSettings = JSON.parse(await NodeFSP.readFile(serverSettingsPath, "utf8"));
   await NodeFSP.writeFile(
     serverSettingsPath,

@@ -10,11 +10,11 @@
 
 ```sh
 # 1. Verify checksum
-shasum -a 256 -c release/vs3-code-0.1.0-alpha.4-darwin-arm64.vsix.sha256
+shasum -a 256 -c release/vs3-code-0.1.0-alpha.5-darwin-arm64.vsix.sha256
 
 # 2. Install extension (works even if `code` is not on your shell PATH)
 "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
-  --install-extension release/vs3-code-0.1.0-alpha.4-darwin-arm64.vsix \
+  --install-extension release/vs3-code-0.1.0-alpha.5-darwin-arm64.vsix \
   --force
 ```
 
@@ -22,7 +22,7 @@ Alternatively, install directly in the VS Code UI:
 
 1. Open VS Code and press `Cmd+Shift+P`.
 2. Run **Extensions: Install from VSIX...**
-3. Select `release/vs3-code-0.1.0-alpha.4-darwin-arm64.vsix`.
+3. Select `release/vs3-code-0.1.0-alpha.5-darwin-arm64.vsix`.
 
 _(Optional: add `code` to your shell `PATH` via `Cmd+Shift+P` → **Shell Command: Install 'code' command in PATH**.)_
 
@@ -34,9 +34,9 @@ _(Optional: add `code` to your shell `PATH` via `Cmd+Shift+P` → **Shell Comman
 4. **Settings** opens in a dedicated central **VS3 Code Settings** editor tab alongside your code and right sidebar. Enable a provider under **Agents → Providers** to start chatting.
 5. Need the full standalone layout? Run **VS3 Code: Open Agent (Expanded Editor)** from the Command Palette or choose **Split** from the conversation overflow menu.
 
-## Upgrading from `0.1.0-alpha.3`
+## Upgrading from `0.1.0-alpha.4`
 
-Install `release/vs3-code-0.1.0-alpha.4-darwin-arm64.vsix` with `--force` (or via **Extensions: Install from VSIX...**) and reload the VS Code window. Existing workspace associations, threads, and local server data are preserved.
+Install `release/vs3-code-0.1.0-alpha.5-darwin-arm64.vsix` with `--force` (or via **Extensions: Install from VSIX...**) and reload the VS Code window. Existing workspace associations, threads, and local server data are preserved.
 
 ## Set up Antigravity
 

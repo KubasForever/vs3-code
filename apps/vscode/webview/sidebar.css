@@ -9,15 +9,15 @@ html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) #
   overflow: hidden;
 }
 
-html[data-vs3-presentation="sidebar"] body {
+html[data-vs3-presentation="sidebar"] {
   --vs3-canvas: var(--vscode-sideBar-background, var(--color-zinc-25));
 }
 
-html[data-vs3-presentation="settings"] body {
+html[data-vs3-presentation="settings"] {
   --vs3-canvas: var(--vscode-editor-background, var(--color-zinc-25));
 }
 
-html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) body {
+html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) {
   --background: var(--vs3-canvas);
   --app-chrome-background: var(--vs3-canvas);
   --toolbar-background: var(--vs3-canvas);
@@ -31,10 +31,8 @@ html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) b
   --card: var(--vscode-editorWidget-background, var(--vs3-canvas));
   --card-foreground: var(--foreground);
   --input: var(--vscode-input-background, var(--card));
-  --border: var(
-    --vscode-contrastBorder,
-    var(--vscode-input-border, color-mix(in srgb, var(--foreground) 18%, transparent))
-  );
+  --border: var(--vscode-panel-border, color-mix(in srgb, var(--foreground) 12%, transparent));
+  --sidebar-border: var(--border);
   --ring: var(--vscode-focusBorder, var(--primary));
   --accent: var(--vscode-list-hoverBackground, var(--input));
   --accent-foreground: var(--vscode-list-hoverForeground, var(--foreground));
@@ -43,6 +41,15 @@ html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) b
   --sidebar-row-selected: var(--vscode-list-inactiveSelectionBackground, var(--accent));
   --sidebar-row-active: var(--sidebar-row-selected);
   --chat-composer-glass-surface: var(--input);
+}
+
+html.vs3-hc:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) {
+  --border: var(--vscode-contrastBorder, currentColor);
+  --sidebar-border: var(--border);
+  --input: var(--vscode-input-border, var(--vscode-contrastBorder, currentColor));
+}
+
+html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) body {
   background: var(--background);
   color: var(--foreground);
   font-size: 13px;
@@ -202,4 +209,10 @@ html.vs3-hc :focus-visible {
 }
 [data-vs3-settings-editor] [data-provider-detail] [data-slot="settings-row"] {
   min-height: 0;
+}
+[data-vs3-settings-editor] [data-slot="switch"][data-size="default"] {
+  --thumb-size: 1rem;
+}
+[data-vs3-settings-editor] [data-slot="switch"][data-size="sm"] {
+  --thumb-size: 0.875rem;
 }

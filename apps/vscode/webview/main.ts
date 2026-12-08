@@ -150,13 +150,20 @@ function syncVsCodeTheme() {
   const mode = isLight ? "light" : "dark";
   try {
     window.localStorage.setItem("t3code:theme", mode);
+    window.localStorage.setItem("t3code:theme-appearance-mode", mode);
     window.localStorage.setItem("t3code:theme-follow-system", "false");
+    window.localStorage.removeItem("t3code:theme-halves");
   } catch {
     // Ignore restricted storage contexts.
   }
   document.documentElement.classList.toggle("dark", !isLight);
   document.documentElement.classList.toggle("light", isLight);
   document.documentElement.classList.toggle("vs3-hc", isHc);
+  try {
+    window.dispatchEvent(new StorageEvent("storage", { key: "t3code:theme" }));
+  } catch {
+    // Ignore environments where StorageEvent construction is restricted.
+  }
 }
 syncVsCodeTheme();
 new MutationObserver(syncVsCodeTheme).observe(document.body, {

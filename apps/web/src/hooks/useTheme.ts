@@ -303,8 +303,36 @@ export function syncBrowserChromeTheme() {
   }
 }
 
+function readVsCodeHostAppearance(): ThemeAppearance | null {
+  if (!import.meta.env.VS3CODE_WEBVIEW || typeof document === "undefined") return null;
+  const cls = document.body?.classList;
+  if (!cls) return null;
+  if (cls.contains("vscode-light") || cls.contains("vscode-high-contrast-light")) {
+    return "light";
+  }
+  if (cls.contains("vscode-dark") || cls.contains("vscode-high-contrast")) {
+    return "dark";
+  }
+  return null;
+}
+
 function applyTheme(theme: Theme, { suppressTransitions = false, preservePreview = true } = {}) {
   if (typeof document === "undefined" || typeof window === "undefined") return;
+  const vsCodeAppearance = readVsCodeHostAppearance();
+  if (vsCodeAppearance) {
+    applyThemePalette(vsCodeAppearance, vsCodeAppearance);
+    document.documentElement.classList.toggle("dark", vsCodeAppearance === "dark");
+    document.documentElement.classList.toggle("light", vsCodeAppearance === "light");
+    lastAppliedTheme = {
+      theme: vsCodeAppearance,
+      systemDark: vsCodeAppearance === "dark",
+      followSystem: false,
+      appearanceMode: vsCodeAppearance,
+      themeHalves: null,
+    };
+    syncBrowserChromeTheme();
+    return;
+  }
   if (preservePreview && document.documentElement.dataset?.themeId === THEME_PREVIEW_ID) {
     return;
   }
@@ -395,8 +423,30 @@ if (typeof document !== "undefined" && typeof window !== "undefined") {
   applyTheme(getStored());
 }
 
+const VSCODE_LIGHT_SNAPSHOT: ThemeSnapshot = {
+  theme: "light",
+  resolvedTheme: "light",
+  systemDark: false,
+  followSystem: false,
+  appearanceMode: "light",
+  themeHalves: null,
+};
+
+const VSCODE_DARK_SNAPSHOT: ThemeSnapshot = {
+  theme: "dark",
+  resolvedTheme: "dark",
+  systemDark: true,
+  followSystem: false,
+  appearanceMode: "dark",
+  themeHalves: null,
+};
+
 function getSnapshot(): ThemeSnapshot {
   if (typeof window === "undefined") return DEFAULT_THEME_SNAPSHOT;
+  const vsCodeAppearance = readVsCodeHostAppearance();
+  if (vsCodeAppearance) {
+    return vsCodeAppearance === "dark" ? VSCODE_DARK_SNAPSHOT : VSCODE_LIGHT_SNAPSHOT;
+  }
   // Cache localStorage reads until signalled; useTheme calls this every render.
   if (!snapshotStale && lastSnapshot) return lastSnapshot;
   snapshotStale = false;
