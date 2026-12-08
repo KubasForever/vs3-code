@@ -378,6 +378,10 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
         );
         if (reviewed === null) return yield* denied();
         nextPatch = { ...patch, projectSettingsOverrides: reviewed };
+        const reviewedScopes = panelSettingsScopes(nextPatch, mutation);
+        if (reviewedScopes === null || !reviewedScopes.every((scope) => allowed.includes(scope))) {
+          return yield* denied();
+        }
       }
 
       let next = mutation;

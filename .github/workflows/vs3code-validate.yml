@@ -51,5 +51,8 @@ jobs:
       - name: Run VS3 Code unit and integration tests
         run: pnpm vp run --filter vs3-code test
 
+      - name: Run isolated provider driver tests
+        run: node apps/vscode/scripts/run-isolated-provider-tests.mjs
+
       - name: Package macOS ARM64 VSIX (validation only, no publish)
         run: pnpm vp run --filter vs3-code package:vsix

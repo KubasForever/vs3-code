@@ -44,10 +44,8 @@ are fixed.
   project MCP servers.
 - `reviewedProjectOverrides(patch, settings, permitsProject)` validates before forwarding. Null
   rejects the whole write.
-- `publicSettings` now projects each permitted override entry **whole**, so the editor's
-  whole-entry replacement stops deleting keys it never rendered.
-- `projectMutationScopes(mutation, permitsProject, permitsWorkspacePath)` admits `project.update` and
-  `project.delete` for workspace projects, and rejects `project.create`.
+- `publicSettings` projects reviewed fields and provider enablement metadata for workspace projects. The host retains withheld fields, including across a `null` reset.
+- `projectMutationScopes` admits `project.update` for workspace projects. Project deletion, creation, root moves, and new favicon file paths remain outside the Settings bridge.
 - `SETTINGS_RPC_METHODS` gains `WS.projectsMutate`; `projectsMutate` stays out of
   `PANEL_RPC_METHODS`, so only the Settings surface (never the conversation sidebar) can call it.
 
@@ -58,18 +56,18 @@ never taken from the webview.
 
 Security properties of the reviewed write:
 
-| Requirement                       | Enforcement                                                                                                                                                    |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authoritative contract            | Upstream `serverUpdateSettings` / `projectsMutate`; no new wire contract, no proxy.                                                                            |
-| Project and environment identity  | `policy.permitsProject` (workspace-associated project ids) and the session's single environment; the active environment is rechecked per RPC.                  |
-| Global vs project semantics       | Global keys still write the environment; project keys still write one override entry; `null` still removes the entry.                                          |
-| Authenticated permissions         | `panelScopes` (exact granted permissions, `desktop-managed-local` only) plus the server's own `RpcAuthorization` layer.                                        |
-| Workspace Trust                   | `settingsConnection()` requires `trust.classify().kind === "trusted-local"`, and `assertCanInvokeRpc` runs per request.                                        |
-| Argument validation               | Each entry decodes as `keepUnknownOverrideKeys(ProjectSettingsOverrides)`; a value that does not decode rejects the write.                                     |
-| Credential isolation              | The read projection still redacts provider config; override entries contain no credentials; `providerInstances` overrides are never accepted from the webview. |
-| Cross-project / cross-environment | A payload naming any project outside the workspace is rejected whole; one session serves one environment.                                                      |
-| No unrestricted filesystem        | `workspaceRoot` changes are rejected; tracked, added and untracked folders must resolve inside an open workspace folder.                                       |
-| No blanket administration         | `project.create` rejected; `enablePreviewTunnel`, theme defaults, secrets, MCP servers, skills and provider config keep their existing denials.                |
+| Requirement                       | Enforcement                                                                                                                                                      |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authoritative contract            | Upstream `serverUpdateSettings` / `projectsMutate`; no new wire contract, no proxy.                                                                              |
+| Project and environment identity  | `policy.permitsProject` (workspace-associated project ids) and the session's single environment; the active environment is rechecked per RPC.                    |
+| Global vs project semantics       | Global keys write environment defaults. Resetting a project removes reviewed keys and retains withheld keys.                                                     |
+| Authenticated permissions         | `panelScopes` (exact granted permissions, `desktop-managed-local` only) plus the server's own `RpcAuthorization` layer.                                          |
+| Workspace Trust                   | `settingsConnection()` requires `trust.classify().kind === "trusted-local"`, and `assertCanInvokeRpc` runs per request.                                          |
+| Argument validation               | Each entry decodes as `keepUnknownOverrideKeys(ProjectSettingsOverrides)`; a value that does not decode rejects the write.                                       |
+| Credential isolation              | Provider config remains redacted. The read projection omits MCP and other withheld configuration, and provider-instance override writes stay outside the bridge. |
+| Cross-project / cross-environment | A payload naming any project outside the workspace is rejected whole; one session serves one environment.                                                        |
+| No unrestricted filesystem        | `workspaceRoot` changes are rejected; tracked, added and untracked folders must resolve inside an open workspace folder.                                         |
+| No blanket administration         | `project.create` rejected; `enablePreviewTunnel`, theme defaults, secrets, MCP servers, skills and provider config keep their existing denials.                  |
 
 Withheld on purpose (documented, not silently broken):
 
@@ -86,7 +84,7 @@ The write path is verified at three layers, because a save has to succeed in all
 
 | Layer                                       | Evidence                                                                                                                                                                                                                                                         | Result     |
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| Settings bridge (the fix)                   | `apps/vscode/test/unit/WebviewProtocol.test.ts` — override entry review, cross-project refusal, malformed refusal, unreviewed-key preservation, emptied-entry inheritance, whole-entry read projection                                                           | 18/18 pass |
+| Settings bridge (the fix)                   | `apps/vscode/test/unit/WebviewProtocol.test.ts` — override entry review, cross-project refusal, malformed refusal, unreviewed-key preservation, emptied-entry inheritance, reviewed read projection                                                              | 19/19 pass |
 | Panel planning (upstream, unchanged)        | `apps/web/src/components/settings/scopedSettings.test.ts` — writes one override per member, keeps each project's other rules, clears and removes an emptied entry, refuses environment-wide and client-only keys at project scope, replanning across rapid saves | 21/21 pass |
 | Server apply, persistence and authorization | `apps/server/src/serverSettings.test.ts` (42), `apps/server/src/auth/RpcAuthorization.test.ts` (25), `packages/shared/src/projectSettings.test.ts` (16)                                                                                                          | 83/83 pass |
 
@@ -104,8 +102,7 @@ Mapping to the nine required demonstrations:
 | 8   | Restricted Mode remains enforced           | `settingsConnection()` requires trusted-local classification; `TrustGuard` suite and Alpha 6 installed Restricted Mode evidence remain in force.                                                                                                                                                  |
 | 9   | Switching projects shows the right config  | `scopedSettings.test.ts` resolves each member's effective settings and source; the editor's scope picker drives the same resolver.                                                                                                                                                                |
 
-Not automated in this milestone: a scripted click-through of the installed Settings editor saving a
-project override. See [Limitations](#limitations).
+The installed Alpha 7 candidate opened two disposable Git projects in one standard VS Code workspace. Threads Settings stored Auto-accept edits for the first project while the second inherited Supervised. New drafts showed those effective permissions. The override survived a new VS Code process, and resetting it restored Supervised. The bridge tests cover malformed and foreign project requests separately. [Installed test log](../../release/evidence/m62/project-settings-final.log) · [Project override](../../release/evidence/m62/a-project-override.png) · [Other project](../../release/evidence/m62/a-other-project-inherits.png)
 
 ## H04 — unsupported settings are accurately restricted
 
@@ -152,8 +149,7 @@ test:isolated-providers`, or `node apps/vscode/scripts/run-isolated-provider-tes
 - Changes nothing global: the developer's `HOME`, provider authentication and runtime are untouched,
   and the suites' own fixtures remain the only provider identity.
 
-Repeated runs under the mechanism: **3/3 runs, 21/21 tests, exit 0**, 15.8 s / 15.9 s / 15.1 s
-(`release/evidence/m62/isolated-provider-tests.log`).
+The previous driver-only runs passed 21/21 three times. The revised runner uses the repository-local Vite+ package through the current Node executable, avoiding a global launcher bootstrap under the blank home. The CI validation workflow invokes the same wrapper. Both driver and runtime-health suites passed 26/26 in two consecutive runs. The inherited non-isolated runtime-health test read the host installation and failed; its isolated reruns passed. [Run 1](../../release/evidence/m62/isolated-closeout.log) · [Run 2](../../release/evidence/m62/isolated-rerun.log)
 
 Classification:
 
@@ -175,9 +171,7 @@ fixed field list.
 
 ## H07 — Alpha 6 appearance preserved
 
-No component, token, class or layout changed. The milestone touched two extension files
-(`rpcPolicy.ts`, `rpcSession.ts`), one test file, one new script and documentation. The Alpha 6
-screenshots remain the visual baseline and were not regenerated, because nothing they show changed.
+The eight Settings categories, shell, composer and theme remain unchanged. The draft project trigger sits above the timeline loading overlay so it can receive pointer input. Projects hides removal and the unsupported arbitrary icon-file picker. The regular icon picker remains available.
 
 ## H08 — existing security boundaries preserved
 
@@ -189,35 +183,31 @@ write the extension already had.
 
 ## H09 — relevant regression tests pass
 
-| Check                                  | Command                                                                                      | Result         |
-| -------------------------------------- | -------------------------------------------------------------------------------------------- | -------------- |
-| VS3 Code unit + integration            | `cd apps/vscode && vp test run test/unit test/integration`                                   | 73/73 pass     |
-| VS3 Code typecheck                     | `cd apps/vscode && vp run typecheck`                                                         | clean          |
-| Antigravity driver, isolated           | `node apps/vscode/scripts/run-isolated-provider-tests.mjs`                                   | 21/21 × 3 runs |
-| Panel project-override planning        | `cd apps/web && vp test run src/components/settings/scopedSettings.test.ts`                  | 21/21 pass     |
-| Project-override resolution            | `cd packages/shared && vp test run src/projectSettings.test.ts`                              | 16/16 pass     |
-| Settings persistence and authorization | `cd apps/server && vp test run src/serverSettings.test.ts src/auth/RpcAuthorization.test.ts` | 67/67 pass     |
+| Check                                  | Command                                                                                      | Result                  |
+| -------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------------- |
+| VS3 Code unit + integration            | `cd apps/vscode && vp test run test/unit test/integration`                                   | 73/73 pass              |
+| VS3 Code typecheck                     | `cd apps/vscode && vp run typecheck`                                                         | clean                   |
+| Antigravity driver, isolated           | `node apps/vscode/scripts/run-isolated-provider-tests.mjs`                                   | 26/26 × 2 closeout runs |
+| Panel project-override planning        | `cd apps/web && vp test run src/components/settings/scopedSettings.test.ts`                  | 21/21 pass              |
+| Project-override resolution            | `cd packages/shared && vp test run src/projectSettings.test.ts`                              | 16/16 pass              |
+| Settings persistence and authorization | `cd apps/server && vp test run src/serverSettings.test.ts src/auth/RpcAuthorization.test.ts` | 67/67 pass              |
 
 ## Gate summary
 
-| Gate | Result | Note                                                              |
-| ---- | ------ | ----------------------------------------------------------------- |
-| H01  | Pass   | Two write paths plus one lossy read identified.                   |
-| H02  | Pass   | Reviewed override writes and project identity edits implemented.  |
-| H03  | Pass   | Verified across bridge, planner and server layers.                |
-| H04  | Pass   | Unreviewed keys preserved, unsupported operations refused.        |
-| H05  | Pass   | 21/21 in an isolated home, three consecutive runs.                |
-| H06  | Pass   | Matrix records every retained setting and dynamic control family. |
-| H07  | Pass   | No rendered surface changed.                                      |
-| H08  | Pass   | Alpha 6 denials unchanged; two narrower surfaces added.           |
-| H09  | Pass   | See table above.                                                  |
+| Gate | Result | Note                                                                          |
+| ---- | ------ | ----------------------------------------------------------------------------- |
+| H01  | Pass   | Two write paths plus one lossy read identified.                               |
+| H02  | Pass   | Reviewed override writes and project identity edits implemented.              |
+| H03  | Pass   | Installed two-project settings and composer proof.                            |
+| H04  | Pass   | Unreviewed keys preserved, unsupported operations refused.                    |
+| H05  | Pass   | 26/26 twice in the revised isolated runner.                                   |
+| H06  | Pass   | Matrix records every retained setting and dynamic control family.             |
+| H07  | Pass   | No rendered surface changed.                                                  |
+| H08  | Pass   | Scoped settings checks, reset preservation and hidden configuration coverage. |
+| H09  | Pass   | See table above.                                                              |
 
 ## Limitations
 
-- **Installed Settings click-through for a project override was not automated.** The three layers
-  that a save crosses are covered by tests, but no scripted VS Code session saved an override through
-  the rendered Settings editor in this milestone. The Alpha 6 installed evidence for the retained
-  panels remains the visual and behavioural baseline.
 - **Project scripts stay a command-execution surface.** `defaultProjectScripts` overrides are
   reachable for workspace projects because the accepted Projects panel exposes project scripts; the
   server requires `settings:write` **and** `orchestration:operate`, and the extension only reaches
@@ -225,6 +215,4 @@ write the extension already had.
 - **Real provider installs are still found by the driver.** The isolation mechanism fixes the test
   pipeline; a developer who launches the product with a real Antigravity install continues to get the
   real CLI, which is correct product behaviour.
-- **`project.delete` is reachable from Settings.** The accepted Projects panel presents Remove and
-  confirms before sending. It requires `orchestration:operate`, a workspace project and trusted-local
-  classification; nothing else in the bridge can delete a project.
+- VS3 Settings hides project and checkout removal. The upstream delete operation cascades to threads. Repository files and server project records stay in place when a folder is removed from the VS Code workspace.

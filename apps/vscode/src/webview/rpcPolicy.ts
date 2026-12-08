@@ -18,7 +18,7 @@ import {
   AntigravitySettings,
   DEFAULT_SERVER_SETTINGS,
   keepUnknownOverrideKeys,
-  PROJECT_SCOPED_SERVER_SETTING_KEYS,
+  type ProjectScopedServerSettingKey,
   ProjectSettingsOverrides,
   type ServerSettingsPatch,
   requiredScopesForProjectMutation,
@@ -147,17 +147,32 @@ export function panelSettingsScopes(
  * this window may review the keys it exposes and must leave the rest exactly as stored. Provider
  * instances, MCP servers, skills and the browser/device/voice switches stay with their own hosts.
  */
-const UNREVIEWED_PROJECT_OVERRIDE_KEYS: ReadonlySet<string> = new Set([
-  "providerInstances",
-  "mcpServers",
-  "disabledSkills",
-  "enableAgentBrowserAccess",
-  "enableAgentDeviceAccess",
-  "speechProjectCustomWords",
-]);
-const REVIEWED_PROJECT_OVERRIDE_KEYS: ReadonlySet<string> = new Set(
-  PROJECT_SCOPED_SERVER_SETTING_KEYS.filter((key) => !UNREVIEWED_PROJECT_OVERRIDE_KEYS.has(key)),
-);
+const REVIEWED_PROJECT_OVERRIDE_KEYS: ReadonlySet<string> = new Set([
+  "worktreeCleanup",
+  "defaultModelSelection",
+  "defaultRuntimeMode",
+  "defaultThreadEnvMode",
+  "newWorktreesStartFromOrigin",
+  "worktreeSubmodules",
+  "defaultAutoPull",
+  "defaultProjectScripts",
+  "textGenerationModelSelection",
+  "threadTitleInstructions",
+  "sourceControlWriterModelSelection",
+  "reviewGuideModelSelection",
+  "reviewGuideInstructions",
+  "sourceControlWritingStyle",
+  "removeAgentCreditsOnMerge",
+  "branchNamingMode",
+  "branchNamePrefix",
+  "branchNameInstructions",
+  "pullRequestMergeMethod",
+  "sidebarAutoSettleOnMerge",
+  "sidebarAutoSettleAfterDays",
+  "sidebarAutoSettleKeepPullRequests",
+  "continueThreadsAfterServerUpdate",
+  "responseStreamingMode",
+] satisfies readonly ProjectScopedServerSettingKey[]);
 
 export type ProjectOverridesPatch = NonNullable<ServerSettingsPatch["projectSettingsOverrides"]>;
 
@@ -176,11 +191,7 @@ export function reviewedProjectOverrides(
     const projectId = ProjectId.make(id);
     if (!permitsProject(projectId)) return null;
     const stored = settings.projectSettingsOverrides[projectId];
-    if (entry === null) {
-      reviewed[projectId] = null;
-      continue;
-    }
-    const decoded = decodeProjectOverrideEntry(entry);
+    const decoded = decodeProjectOverrideEntry(entry ?? {});
     if (decoded._tag === "None") return null;
     const next: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(stored ?? {})) {
@@ -205,9 +216,10 @@ export function projectMutationScopes(
   permitsProject: (id: ProjectId) => boolean,
   permitsWorkspacePath: (path: string) => boolean,
 ): readonly AuthEnvironmentScope[] | null {
-  if (mutation.type === "project.create" || !permitsProject(mutation.projectId)) return null;
-  if (mutation.type === "project.delete") return requiredScopesForProjectMutation(mutation);
-  if (mutation.workspaceRoot !== undefined) return null;
+  if (mutation.type !== "project.update" || !permitsProject(mutation.projectId)) return null;
+  if (mutation.workspaceRoot !== undefined || typeof mutation.faviconPath === "string") {
+    return null;
+  }
   const paths = [
     ...(mutation.trackedFolders ?? []).map((folder) => folder.path),
     ...(mutation.trackFolders ?? []).map((folder) => folder.path),
@@ -428,12 +440,28 @@ export function publicSettings(
         publicProviderInstance(instance, settingsEditor),
       ]),
     ),
-    // Whole entries: the editor rebuilds an override from what it reads, so a trimmed entry
-    // would erase the keys it never saw.
+    // The host carries forward hidden fields when Settings replaces a projected entry.
     projectSettingsOverrides: Object.fromEntries(
       Object.entries(settings.projectSettingsOverrides)
         .filter(([id]) => permitsProject(ProjectId.make(id)))
-        .map(([id, override]) => [id, { ...override }]),
+        .map(([id, override]) => [
+          id,
+          {
+            ...Object.fromEntries(
+              Object.entries(override).filter(([key]) => REVIEWED_PROJECT_OVERRIDE_KEYS.has(key)),
+            ),
+            ...(override.providerInstances === undefined
+              ? {}
+              : {
+                  providerInstances: Object.fromEntries(
+                    Object.entries(override.providerInstances).map(([instanceId, value]) => [
+                      instanceId,
+                      value.enabled === undefined ? {} : { enabled: value.enabled },
+                    ]),
+                  ),
+                }),
+          },
+        ]),
     ),
   };
 }

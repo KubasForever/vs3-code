@@ -156,7 +156,7 @@ Every project-scoped key below is an override entry: an absent key inherits the 
 (and then `t3.json` where the key is file-backed). Entries are written whole through
 `serverUpdateSettings.projectSettingsOverrides`; the bridge reviews each entry, keeps keys it does not
 expose exactly as stored, and turns an entry left with no keys into `null` so the project inherits
-again. `resolveProjectSettings(settings, projectId)` is the single resolver every consumer reads.
+again. An explicit reset also leaves any withheld fields intact. `resolveProjectSettings(settings, projectId)` supplies the effective inherited values.
 
 | Setting                        | Key                                 | Panel               | Environment default              | Consumer                         | Bridge disposition                                                              |
 | ------------------------------ | ----------------------------------- | ------------------- | -------------------------------- | -------------------------------- | ------------------------------------------------------------------------------- |
@@ -233,7 +233,7 @@ field list.
 ## Source and verification references
 
 - [Settings search registrations](../../apps/web/src/components/settings/settingsSearch.ts) contain the upstream labels and platform/scope flags. The [Alpha 6 capability policy](../../apps/web/src/vs3ExtensionCapabilities.ts) explicitly admits reviewed Settings routes and search IDs.
-- The [Settings bridge](../../apps/vscode/src/webview/rpcPolicy.ts) admits supported environment patches and reviewed project override entries ([section 3](#3-project-scoped-settings-and-the-host-bridge)). It still refuses provider environment/config writes, project provider-instance overrides and project creation. Local upgrade leaves server data in place.
+- The [Settings bridge](../../apps/vscode/src/webview/rpcPolicy.ts) admits supported environment patches and reviewed project override entries ([section 3](#3-project-scoped-settings-and-the-host-bridge)). It still refuses provider environment/config writes, project provider-instance overrides and project creation or deletion. The installed Projects panel retains project rename, grouping, and built-in icons. Local upgrade leaves server data in place.
 - Hidden settings stay in their existing persistence stores. They are not reset, revoked, or copied into VS Code settings during upgrade. Confidence levels and installed evidence are recorded in the [milestone report](M6_1_3_SETTINGS_RATIONALIZATION_REPORT.md).
 - Native equivalents were checked against [VS Code contribution points](https://code.visualstudio.com/api/references/contribution-points#contributes.keybindings), [Webview theming](https://code.visualstudio.com/api/extension-guides/webview#theming-webview-content), and [Workspace Trust](https://code.visualstudio.com/api/extension-guides/workspace-trust). Upstream routes and consumers take their behavior from the pinned source. The public T3 Code help pages for [appearance](https://t3.codes/docs/appearance), [project overrides](https://t3.codes/docs/project-settings), [keybindings](https://t3.codes/docs/keybindings), [browser](https://t3.codes/docs/browser), [SnapShots](https://t3.codes/docs/snap-shot), [voice](https://t3.codes/docs/voice-input), [source control](https://t3.codes/docs/source-control), and [remote access](https://t3.codes/docs/remote-access) were used as comparisons.
 

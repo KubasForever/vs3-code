@@ -5,6 +5,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { isVs3ExtensionWebview } from "../../vs3ExtensionCapabilities";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
@@ -446,7 +447,7 @@ function ProjectDetail({
       <div className="min-w-0 flex-1 @min-[32rem]/settings-row:w-72 @min-[32rem]/settings-row:flex-none">
         <CheckoutGroupingSelect member={member} />
       </div>
-      {hasMultipleCheckouts ? (
+      {hasMultipleCheckouts && !isVs3ExtensionWebview() ? (
         <Button
           size="sm"
           variant="outline"
@@ -627,16 +628,18 @@ function ProjectDetail({
                 >
                   <T>Choose icon</T>
                 </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  type="button"
-                  aria-label={gt`Choose a project icon file`}
-                  disabled={isSavingFavicon || !canEditGroup}
-                  onClick={() => setFaviconPickerOpen(true)}
-                >
-                  <T>Choose file</T>
-                </Button>
+                {!isVs3ExtensionWebview() ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    type="button"
+                    aria-label={gt`Choose a project icon file`}
+                    disabled={isSavingFavicon || !canEditGroup}
+                    onClick={() => setFaviconPickerOpen(true)}
+                  >
+                    <T>Choose file</T>
+                  </Button>
+                ) : null}
               </div>
             }
           />
@@ -694,44 +697,46 @@ function ProjectDetail({
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
         {checkoutChoices}
-        <SettingsSection title={gt`Danger`}>
-          <SettingsRow
-            title={
-              hasOtherMembers
-                ? gt`Remove checkout`
-                : group.memberProjects.length > 1
-                  ? gt`Remove this project everywhere`
-                  : gt`Remove project`
-            }
-            description={
-              hasOtherMembers
-                ? gt`Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.`
-                : group.memberProjects.length > 1
-                  ? gt`${plural(
-                      { count: group.memberProjects.length },
-                      {
-                        other: part`Deletes all ${{ count: group.memberProjects.length }} checkout entries and their threads on every machine. Files on disk are not touched.`,
-                      },
-                    )}`
-                  : gt`Deletes the project entry and its threads. Files on disk are not touched.`
-            }
-            control={
-              <Button
-                size="sm"
-                variant="destructive-outline"
-                disabled={!canEditGroup}
-                onClick={() => void removeMembers(group.memberProjects)}
-              >
-                <Trash2Icon />
-                {hasOtherMembers
+        {!isVs3ExtensionWebview() ? (
+          <SettingsSection title={gt`Danger`}>
+            <SettingsRow
+              title={
+                hasOtherMembers
                   ? gt`Remove checkout`
                   : group.memberProjects.length > 1
-                    ? gt`Remove all entries`
-                    : gt`Remove project`}
-              </Button>
-            }
-          />
-        </SettingsSection>
+                    ? gt`Remove this project everywhere`
+                    : gt`Remove project`
+              }
+              description={
+                hasOtherMembers
+                  ? gt`Deletes the selected machine's checkout entries and their threads. Other machines and files on disk are not touched.`
+                  : group.memberProjects.length > 1
+                    ? gt`${plural(
+                        { count: group.memberProjects.length },
+                        {
+                          other: part`Deletes all ${{ count: group.memberProjects.length }} checkout entries and their threads on every machine. Files on disk are not touched.`,
+                        },
+                      )}`
+                    : gt`Deletes the project entry and its threads. Files on disk are not touched.`
+              }
+              control={
+                <Button
+                  size="sm"
+                  variant="destructive-outline"
+                  disabled={!canEditGroup}
+                  onClick={() => void removeMembers(group.memberProjects)}
+                >
+                  <Trash2Icon />
+                  {hasOtherMembers
+                    ? gt`Remove checkout`
+                    : group.memberProjects.length > 1
+                      ? gt`Remove all entries`
+                      : gt`Remove project`}
+                </Button>
+              }
+            />
+          </SettingsSection>
+        ) : null}
       </SettingsPageContainer>
 
       <ProjectFaviconPickerDialog

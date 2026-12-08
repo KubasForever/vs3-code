@@ -3961,7 +3961,7 @@ export default function ChatView(props: ChatViewProps) {
               {sidebarPresentation && showDraftHeadline ? (
                 <div
                   data-vs3-draft-heading
-                  className="pointer-events-none absolute inset-x-0 top-[35%]"
+                  className="pointer-events-none absolute inset-x-0 top-[35%] z-10"
                 >
                   <DraftHeroHeadline
                     draftId={draftId}

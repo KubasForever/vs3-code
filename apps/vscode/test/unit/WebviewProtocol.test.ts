@@ -420,7 +420,10 @@ describe("VS3 Code webview boundary", () => {
       reviewedProjectOverrides({ [mine]: {} }, { projectSettingsOverrides: {} }, onlyMine),
     ).toEqual({ [mine]: null });
     expect(reviewedProjectOverrides({ [mine]: null }, settings, onlyMine)).toEqual({
-      [mine]: null,
+      [mine]: {
+        providerInstances: { [instanceId]: { enabled: false } },
+        mcpServers: { fixture: { enabled: true } },
+      },
     });
 
     // Cross-project writes and entries that do not decode are refused outright.
@@ -469,9 +472,9 @@ describe("VS3 Code webview boundary", () => {
         trackedFolders: [{ path: "/workspace/vendor", name: "vendor" }],
       }),
     ).toEqual([AuthOrchestrationOperateScope]);
-    expect(scopes({ type: "project.delete", commandId, projectId: mine })).toEqual([
-      AuthOrchestrationOperateScope,
-    ]);
+    expect(scopes({ type: "project.delete", commandId, projectId: mine })).toBeNull();
+    expect(scopes({ ...rename, faviconPath: "/outside/icon.svg" })).toBeNull();
+    expect(scopes({ ...rename, faviconPath: null })).toEqual([AuthOrchestrationOperateScope]);
 
     expect(scopes({ ...rename, projectId: other })).toBeNull();
     expect(scopes({ ...rename, workspaceRoot: "/elsewhere" })).toBeNull();
@@ -488,14 +491,19 @@ describe("VS3 Code webview boundary", () => {
     ).toBeNull();
   });
 
-  it("projects whole project override entries for open projects only", () => {
+  it("projects only reviewed override fields for open projects", () => {
     const mine = ProjectId.make("project-mine");
     const other = ProjectId.make("project-other");
     const settings = publicSettings(
       {
         ...DEFAULT_SERVER_SETTINGS,
         projectSettingsOverrides: {
-          [mine]: { defaultAutoPull: true, branchNamePrefix: "vs3/" },
+          [mine]: {
+            defaultAutoPull: true,
+            branchNamePrefix: "vs3/",
+            mcpServers: { fixture: { enabled: true } },
+            speechProjectCustomWords: [{ term: "hidden-fixture", aliases: [] }],
+          },
           [other]: { defaultAutoPull: false },
         },
       },

@@ -12,29 +12,13 @@ const extensionRoot = NodePath.resolve(
   "..",
 );
 const serverRoot = NodePath.resolve(extensionRoot, "..", "server");
-const DEFAULT_TARGETS = ["src/provider/Drivers/AntigravityDriver.test.ts"];
-
-/** Provider homes, credentials and MCP configuration a hosted test must never read. */
-const SCRUBBED_ENVIRONMENT = [
-  "GEMINI_HOME",
-  "GEMINI_API_KEY",
-  "GOOGLE_API_KEY",
-  "GOOGLE_APPLICATION_CREDENTIALS",
-  "GOOGLE_GENAI_USE_VERTEXAI",
-  "AGY_ACP_FORCE_FILE_STORAGE",
-  "AGY_CLI_DISABLE_AUTO_UPDATE",
-  "CLAUDE_CONFIG_DIR",
-  "CLAUDE_CODE_OAUTH_TOKEN",
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "CODEX_HOME",
-  "OPENAI_API_KEY",
-  "OPENAI_BASE_URL",
-  "CURSOR_AGENT_HOME",
-  "CURSOR_API_KEY",
-  "MCP_CONFIG_PATH",
-  "T3_MCP_CONFIG_PATH",
+const testRunner = NodePath.resolve(serverRoot, "node_modules/vite-plus/bin/vp");
+const DEFAULT_TARGETS = [
+  "src/provider/Drivers/AntigravityDriver.test.ts",
+  "src/provider/Drivers/AntigravityRuntimeHealth.test.ts",
 ];
+const PROVIDER_OR_HOST_ENV =
+  /^(?:AGY_|ANTIGRAVITY_|ANTHROPIC_|CLAUDE_|CLOUDSDK_|CODEX_|CURSOR_|ELECTRON_|GEMINI_|GOOGLE_|GROK_|MCP_|OPENAI_|T3(?:CODE)?_|VSCODE_)/;
 
 /** A directory that can answer `agy` would let the driver skip the fixture's stub. */
 function withoutVendorExecutables(entries) {
@@ -50,9 +34,8 @@ function withoutVendorExecutables(entries) {
 function isolatedEnvironment(root) {
   const home = NodePath.join(root, "home");
   const env = { ...process.env };
-  for (const name of SCRUBBED_ENVIRONMENT) delete env[name];
   for (const name of Object.keys(env)) {
-    if (name.startsWith("VSCODE_") || name.startsWith("ELECTRON_")) delete env[name];
+    if (PROVIDER_OR_HOST_ENV.test(name)) delete env[name];
   }
   return {
     env: {
@@ -87,26 +70,28 @@ function remove(root) {
 const targets = process.argv.slice(2).length > 0 ? process.argv.slice(2) : DEFAULT_TARGETS;
 const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "vs3code-isolated-home-"));
 let status = 1;
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => {
-    remove(root);
-    process.exit(130);
-  });
-}
 try {
   const { env, directories } = isolatedEnvironment(root);
   for (const directory of directories) NodeFS.mkdirSync(directory, { recursive: true });
-  console.log(`[isolated] HOME=${env.HOME}`);
   console.log(`[isolated] targets=${targets.join(" ")}`);
-  const result = NodeChildProcess.spawnSync("vp", ["test", "run", ...targets], {
+  const child = NodeChildProcess.spawn(process.execPath, [testRunner, "test", "run", ...targets], {
     cwd: serverRoot,
     env,
     stdio: "inherit",
   });
-  if (result.error) {
-    console.error(`[isolated] could not start the test runner: ${result.error.message}`);
+  const interrupt = () => child.kill("SIGINT");
+  const terminate = () => child.kill("SIGTERM");
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", terminate);
+  try {
+    status = await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code) => resolve(code ?? 130));
+    });
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", terminate);
   }
-  status = result.status ?? 1;
 } finally {
   if (process.env.VS3CODE_KEEP_ISOLATED_HOME === "1") {
     console.log(`[isolated] kept ${root}`);

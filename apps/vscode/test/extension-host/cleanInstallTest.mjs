@@ -13,12 +13,12 @@ const { chromium } = NodeModule.createRequire(
 
 const extensionDir = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
 const repoRoot = NodePath.resolve(extensionDir, "../..");
-const previousVsixPath = NodePath.resolve(
-  repoRoot,
-  "release",
-  "vs3-code-0.1.0-alpha.5-darwin-arm64.vsix",
-);
-const vsixPath = NodePath.resolve(repoRoot, "release", "vs3-code-0.1.0-alpha.6-darwin-arm64.vsix");
+const previousVersion = process.env.VS3CODE_E2E_PREVIOUS_VERSION ?? "0.1.0-alpha.6";
+const candidateVersion = process.env.VS3CODE_E2E_VERSION ?? "0.1.0-alpha.7";
+const releaseVsix = (version) =>
+  NodePath.resolve(repoRoot, "release", `vs3-code-${version}-darwin-arm64.vsix`);
+const previousVsixPath = releaseVsix(previousVersion);
+const vsixPath = releaseVsix(candidateVersion);
 const executable =
   process.env.VS3CODE_VSCODE_EXECUTABLE ||
   "/Applications/Visual Studio Code.app/Contents/MacOS/Code";
@@ -40,10 +40,10 @@ const serverSettingsPath = NodePath.join(stateDir, "userdata", "settings.json");
 const fixtureBinary = NodePath.join(tempRoot, "agy");
 const fixtureAgent = NodePath.join(repoRoot, "apps/server/scripts/acp-mock-agent.ts");
 const replayAgent = NodePath.join(repoRoot, "apps/server/scripts/dev-replay-agent.ts");
-const testConversation = "Alpha 5 to Alpha 6 conversation";
+const testConversation = "Upgrade fixture conversation";
 const quote = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
 const evidenceDir = NodePath.resolve(
-  process.env.VS3CODE_EVIDENCE_DIR || NodePath.join(repoRoot, "release", "evidence", "m613"),
+  process.env.VS3CODE_EVIDENCE_DIR || NodePath.join(repoRoot, "release", "evidence", "m62"),
 );
 
 await Promise.all([
@@ -417,7 +417,7 @@ async function checkPicker(page, sidebar) {
         await trigger.and(sidebar.locator(":focus")).waitFor();
         await checkComposer(sidebar);
         metrics.push({ requestedWidth: width, requestedHeight: height, ...bounds });
-        console.log(`[m613-e2e] Picker passed at ${width}px, workbench height ${height}px`);
+        console.log(`[vs3-install] Picker passed at ${width}px, workbench height ${height}px`);
       } catch (error) {
         failures.push(new Error(`Picker failed at ${width}px × ${height}px`, { cause: error }));
         await screenshot(page, `picker-failure-${width}px-${height}px`);
@@ -487,8 +487,146 @@ async function verifyFreshInstall() {
     await closeVsCode(restricted);
   }
   console.log(
-    "[m613-e2e] Fresh VSIX install, Light/Dark/High Contrast, and Restricted Mode passed",
+    "[vs3-install] Fresh VSIX install, Light/Dark/High Contrast, and Restricted Mode passed",
   );
+}
+
+async function verifyProjectSettings() {
+  install(vsixPath);
+  const secondWorkspace = NodePath.join(tempRoot, "second-project");
+  await NodeFSP.mkdir(secondWorkspace);
+  NodeChildProcess.execFileSync("git", ["init", "-q", secondWorkspace]);
+  NodeChildProcess.execFileSync("git", [
+    "-C",
+    secondWorkspace,
+    "-c",
+    "user.name=VS3 Test",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "--allow-empty",
+    "--no-gpg-sign",
+    "-qm",
+    "Second project fixture",
+  ]);
+  const workspaceFile = NodePath.join(tempRoot, "project-settings.code-workspace");
+  await NodeFSP.writeFile(
+    workspaceFile,
+    JSON.stringify({ folders: [{ path: workspaceDir }, { path: secondWorkspace }] }),
+  );
+  const readSettings = () => JSON.parse(NodeFS.readFileSync(serverSettingsPath, "utf8"));
+  const initial = readSettings();
+  await NodeFSP.writeFile(
+    serverSettingsPath,
+    JSON.stringify({
+      ...initial,
+      providerInstances: { ...initial.providerInstances, replayFixture: replayInstance },
+      defaultModelSelection: { provider: "replayFixture", model: "multi-turn" },
+    }),
+  );
+  const launch = (targetWorkspace) =>
+    launchInstalledVsCode({ targetWorkspace, disableTrust: true });
+  const register = async (target) => {
+    const session = await launch(target);
+    try {
+      await openSidebar(session.page);
+      await runCommandPalette(session.page, "VS3 Code: Register Current Workspace as Project");
+      await session.page.getByText("VS3 Code:", { exact: false }).first().waitFor();
+    } finally {
+      await closeVsCode(session);
+    }
+  };
+  await register(workspaceDir);
+  await register(secondWorkspace);
+  const settingsFor = async (page) => {
+    await openSidebar(page);
+    await runCommandPalette(page, "VS3 Code: Open Settings");
+    const settings = page.frameLocator("iframe.webview").nth(1).frameLocator("iframe#active-frame");
+    await settings.getByText("Threads", { exact: true }).first().click();
+    return settings;
+  };
+  const selectScope = async (settings, name) => {
+    await settings.getByRole("button", { name: /^Project scope:/ }).click();
+    await settings.getByRole("menuitemradio", { name: new RegExp(name, "i") }).click();
+  };
+  const assertPermission = async (settings, label) => {
+    await settings
+      .getByRole("combobox", { name: "Default permissions" })
+      .getByText(label, { exact: true })
+      .waitFor();
+  };
+  const session = await launch(workspaceFile);
+  let projectId;
+  try {
+    const settings = await settingsFor(session.page);
+    await assertPermission(settings, "Supervised");
+    await selectScope(settings, "clean-workspace");
+    await assertPermission(settings, "Supervised");
+    await settings.getByRole("combobox", { name: "Default permissions" }).click();
+    await settings.getByRole("option", { name: /^Auto-accept edits/ }).click();
+    await expectFileSetting(() => {
+      const current = readSettings();
+      const matches = Object.entries(current.projectSettingsOverrides ?? {}).filter(
+        ([, override]) => override.defaultRuntimeMode === "auto-accept-edits",
+      );
+      projectId = matches.length === 1 ? matches[0][0] : undefined;
+      return projectId !== undefined && current.defaultRuntimeMode === "approval-required";
+    }, "a single scoped permissions override");
+    await assertPermission(settings, "Auto-accept edits");
+    await screenshot(session.page, "a-project-override");
+    await selectScope(settings, "second-project");
+    await assertPermission(settings, "Supervised");
+    await screenshot(session.page, "a-other-project-inherits");
+    const sidebar = sidebarIn(session.page);
+    const draftProject = sidebar.locator("[data-draft-project-trigger]");
+    for (const [name, permission] of [
+      ["clean-workspace", "Auto-accept edits"],
+      ["second-project", "Supervised"],
+    ]) {
+      await sidebar.locator('[data-vs3-action="new-conversation"]').click();
+      if (!(await draftProject.innerText()).includes(name)) {
+        await draftProject.click();
+        await sidebar.getByRole("option", { name: new RegExp(name, "i") }).click();
+      }
+      await sidebar
+        .getByRole("button", { name: `Permissions: ${permission}` })
+        .first()
+        .waitFor();
+      console.log(`[vs3-install] Draft for ${name} used ${permission}`);
+    }
+    await screenshot(session.page, "a-project-default-in-composer");
+  } finally {
+    await closeVsCode(session);
+  }
+  const restart = await launch(workspaceFile);
+  try {
+    const settings = await settingsFor(restart.page);
+    await selectScope(settings, "clean-workspace");
+    await assertPermission(settings, "Auto-accept edits");
+    const permissionRow = settings.locator('[data-slot="settings-row"]').filter({
+      has: settings.getByRole("combobox", { name: "Default permissions" }),
+    });
+    const inherit = permissionRow.getByRole("button", { name: /reset permissions to default/i });
+    await inherit.click();
+    await expectFileSetting(
+      () => readSettings().projectSettingsOverrides?.[projectId]?.defaultRuntimeMode === undefined,
+      "removal of the scoped permissions override",
+    );
+    await assertPermission(settings, "Supervised");
+    await screenshot(restart.page, "a-project-inheritance-restored");
+  } finally {
+    await closeVsCode(restart);
+  }
+  console.log("[vs3-install] Two-project Settings save, isolation, restart and inheritance passed");
+}
+
+if (process.env.VS3CODE_E2E_PROJECT_SETTINGS === "1") {
+  try {
+    await verifyProjectSettings();
+  } finally {
+    NodeFS.rmSync(tempRoot, { recursive: true, force: true });
+  }
+  process.exit(0);
 }
 
 if (process.env.VS3CODE_E2E_CLEAN === "1") {
@@ -503,7 +641,7 @@ if (process.env.VS3CODE_E2E_CLEAN === "1") {
 const verificationFailures = [];
 try {
   // Start the previous installed extension, complete a free fixture turn and retain its data.
-  console.log("[m613-e2e] Installing Alpha 5 and seeding the isolated replay fixture");
+  console.log("[vs3-install] Installing the baseline VSIX and seeding the isolated replay fixture");
   install(previousVsixPath);
   const originalSettings = JSON.parse(await NodeFSP.readFile(serverSettingsPath, "utf8"));
   await NodeFSP.writeFile(
@@ -521,7 +659,7 @@ try {
   });
   try {
     const sidebar = await openSidebar(before.page);
-    console.log("[m613-e2e] Alpha 5 sidebar ready");
+    console.log("[vs3-install] Baseline sidebar ready");
     await sidebar
       .locator('[data-chat-provider-model-picker="true"]')
       .first()
@@ -545,7 +683,8 @@ try {
       .frameLocator("iframe.webview")
       .nth(1)
       .frameLocator("iframe#active-frame");
-    await previousSettings.getByText("Appearance", { exact: true }).first().click();
+    const oldPage = previousVersion === "0.1.0-alpha.5" ? "Appearance" : "Chat";
+    await previousSettings.getByText(oldPage, { exact: true }).first().click();
     const renderMath = previousSettings.getByRole("switch", { name: "Render math", exact: true });
     await renderMath.waitFor();
     if ((await renderMath.getAttribute("aria-checked")) === "false") await renderMath.click();
@@ -553,7 +692,7 @@ try {
     await previousSettings.locator("body").evaluate(() => {
       const raw = localStorage.getItem("t3code:client-settings:v1");
       if (JSON.parse(raw ?? "{}").mathRenderingEnabled !== true) {
-        throw new Error("Alpha 5 did not persist the non-default math preference");
+        throw new Error("The baseline did not persist the non-default math preference");
       }
     });
   } catch (error) {
@@ -571,7 +710,7 @@ try {
     "--list-extensions",
     "--show-versions",
   ]);
-  NodeAssert.match(installed, /kubasforever\.vs3-code@0\.1\.0-alpha\.6/);
+  NodeAssert.ok(installed.split(/\r?\n/).includes(`kubasforever.vs3-code@${candidateVersion}`));
   const savedSettings = JSON.parse(await NodeFSP.readFile(serverSettingsPath, "utf8"));
   await NodeFSP.writeFile(
     serverSettingsPath,
@@ -584,7 +723,7 @@ try {
     }),
   );
   // 2. Trusted launch with Explorer (left), hello.ts (center), VS3 Code Secondary Side Bar (right).
-  console.log("[m613-e2e] Launching installed alpha.6 in trusted workspace...");
+  console.log("[vs3-install] Launching the installed candidate in trusted workspace...");
   const session1 = await launchInstalledVsCode({
     targetWorkspace: workspaceDir,
     openFile: sampleFile,
@@ -647,7 +786,7 @@ try {
       path: NodePath.join(evidenceDir, "01-default-workbench.png"),
     });
     console.log(
-      "[m613-e2e] 01-default-workbench.png captured (Explorer + Editor + Secondary Side Bar)",
+      "[vs3-install] 01-default-workbench.png captured (Explorer + Editor + Secondary Side Bar)",
     );
 
     // Open overflow menu and capture screenshot.
@@ -658,7 +797,7 @@ try {
     await session1.page.screenshot({
       path: NodePath.join(evidenceDir, "02-overflow-menu.png"),
     });
-    console.log("[m613-e2e] 02-overflow-menu.png captured");
+    console.log("[vs3-install] 02-overflow-menu.png captured");
 
     // Click Settings in overflow menu -> opens dedicated central VS3 Code Settings editor tab!
     await sidebarFrame.locator('[data-vs3-menu-item="settings"]').click();
@@ -685,7 +824,9 @@ try {
     await session1.page.screenshot({
       path: NodePath.join(evidenceDir, "03-settings-and-sidebar.png"),
     });
-    console.log("[m613-e2e] 03-settings-and-sidebar.png captured (Settings center + Chat right)");
+    console.log(
+      "[vs3-install] 03-settings-and-sidebar.png captured (Settings center + Chat right)",
+    );
 
     await settingsFrame.getByText("Chat", { exact: true }).first().click();
     const renderMath = settingsFrame.getByRole("switch", { name: "Render math", exact: true });
@@ -693,11 +834,11 @@ try {
     NodeAssert.equal(
       await renderMath.getAttribute("aria-checked"),
       "true",
-      "preserved Alpha 5 math preference",
+      "preserved baseline math preference",
     );
-    console.log("[m613-e2e] Relocated Render math preference survived Alpha 5 upgrade");
+    console.log("[vs3-install] Relocated Render math preference survived the upgrade");
     console.log(
-      "[m613-e2e] Settings session",
+      "[vs3-install] Settings session",
       await settingsFrame.locator("body").evaluate(() =>
         fetch("https://vs3.vscode.invalid/api/auth/session")
           .then((response) => response.json())
@@ -744,7 +885,7 @@ try {
       .first()
       .waitFor({ timeout: 35_000 });
     console.log(
-      "[m613-e2e] Persisted Antigravity instance became ready through the pinned ACP adapter",
+      "[vs3-install] Persisted Antigravity instance became ready through the pinned ACP adapter",
     );
     await screenshot(session1.page, "10-antigravity");
     await screenshot(session1.page, "13-settings-and-sidebar");
@@ -767,7 +908,7 @@ try {
       .last()
       .waitFor();
     await screenshot(session1.page, "alpha6-settings-and-active-chat");
-    console.log("[m613-e2e] History search reopened the conversation created in Alpha 5");
+    console.log("[vs3-install] History search reopened the conversation created before upgrade");
 
     // Click + New conversation in right sidebar and verify restored draft BranchToolbar controls.
     await sidebarFrame.locator('[data-vs3-action="new-conversation"]').click();
@@ -787,12 +928,12 @@ try {
       path: NodePath.join(evidenceDir, "05-new-conversation.png"),
     });
     console.log(
-      "[m613-e2e] 05-new-conversation.png captured (with Current checkout + ref + permissions)",
+      "[vs3-install] 05-new-conversation.png captured (with Current checkout + ref + permissions)",
     );
 
     try {
       await checkPicker(session1.page, sidebarFrame);
-      console.log("[m613-e2e] Picker passed 12 workbench width and height combinations");
+      console.log("[vs3-install] Picker passed 12 workbench width and height combinations");
     } catch (error) {
       verificationFailures.push(error);
     }
@@ -908,10 +1049,10 @@ try {
       NodeAssert.equal(NodeFS.readFileSync(wtHelloFile, "utf8"), originalHello);
       NodeAssert.equal(NodeFS.readFileSync(ignoredPath, "utf8"), "preserve-ignored-user-data\n");
       NodeAssert.equal(NodeFS.readFileSync(sampleFile, "utf8"), originalHello);
-      console.log("[m613-e2e] Installed checkpoint rollback checks PASS");
+      console.log("[vs3-install] Installed checkpoint rollback checks PASS");
     } catch (error) {
       await screenshot(session1.page, "approval-timeout-debug").catch(() => undefined);
-      console.error("[m613-e2e] Installed approval/rollback error:", error);
+      console.error("[vs3-install] Installed approval/rollback error:", error);
       verificationFailures.push(new Error("Installed approval flow", { cause: error }));
     }
 
@@ -932,7 +1073,7 @@ try {
   }
 
   // 3. Light theme + restart persistence check.
-  console.log("[m613-e2e] Testing Light theme + restart persistence...");
+  console.log("[vs3-install] Testing Light theme + restart persistence...");
   await writeUserSettings("Light Modern");
   const session2 = await launchInstalledVsCode({
     targetWorkspace: workspaceDir,
@@ -969,13 +1110,13 @@ try {
         ?.antigravityFixture;
       return fixture?.enabled === true && fixture.config?.binaryPath === fixtureBinary;
     }, "Antigravity configuration after restart");
-    console.log("[m613-e2e] Light theme and provider settings restart persistence passed");
+    console.log("[vs3-install] Light theme and provider settings restart persistence passed");
   } finally {
     await closeVsCode(session2);
   }
 
   // 4. Restricted Mode in untrusted workspace.
-  console.log("[m613-e2e] Testing Restricted Mode...");
+  console.log("[vs3-install] Testing Restricted Mode...");
   await writeUserSettings("Dark Modern");
   const session3 = await launchInstalledVsCode({
     targetWorkspace: untrustedWorkspaceDir,
@@ -986,13 +1127,13 @@ try {
       .getByText("VS3 Code: Restricted", { exact: false })
       .first()
       .waitFor({ timeout: 30_000 });
-    console.log("[m613-e2e] Restricted Mode PASS");
+    console.log("[vs3-install] Restricted Mode PASS");
   } finally {
     await closeVsCode(session3);
   }
 
   // 5. Clean uninstall.
-  console.log("[m613-e2e] Testing clean uninstall...");
+  console.log("[vs3-install] Testing clean uninstall...");
   runVsCodeCli([
     "--user-data-dir",
     profileDir,
@@ -1014,7 +1155,7 @@ try {
   );
   if (verificationFailures.length) throw new AggregateError(verificationFailures);
   console.log(
-    "[m613-e2e] Installed upgrade, responsive picker, approvals, and Settings checks passed",
+    "[vs3-install] Installed upgrade, responsive picker, approvals, and Settings checks passed",
   );
 } finally {
   NodeFS.rmSync(tempRoot, { recursive: true, force: true });
