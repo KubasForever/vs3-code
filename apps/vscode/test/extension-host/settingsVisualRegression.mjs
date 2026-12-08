@@ -441,7 +441,8 @@ for (const theme of themesToTest) {
       });
 
       // Verify rationalized 8-category Settings IA and absence of removed standalone pages
-      const navText = await reloadedSettings.locator("[data-vs3-settings-editor] nav").innerText();
+      const settingsNav = reloadedSettings.locator('[data-workspace-area="settings-nav"]');
+      const navText = await settingsNav.innerText();
       for (const removedLabel of [
         "Appearance",
         "Keybindings",
@@ -459,15 +460,11 @@ for (const theme of themesToTest) {
       }
 
       // Verify Settings search excludes Appearance / Color scheme / Keybindings
-      await reloadedSettings.getByText("Search", { exact: true }).first().click();
-      const searchInput = reloadedSettings.locator("[data-vs3-settings-editor] nav input").first();
+      const searchInput = settingsNav.locator("input").first();
       await searchInput.fill("Color scheme");
       await session.page.waitForTimeout(200);
       NodeAssert.equal(
-        await reloadedSettings
-          .locator("[data-vs3-settings-editor] nav")
-          .getByText("Color scheme", { exact: true })
-          .count(),
+        await settingsNav.getByText("Color scheme", { exact: true }).count(),
         0,
         "Color scheme must be absent from Settings search",
       );

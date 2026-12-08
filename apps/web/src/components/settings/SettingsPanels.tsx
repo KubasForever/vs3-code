@@ -8,7 +8,7 @@ import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import {
   type DesktopUpdateChannel,
   IDLE_COMPACTION_MODES,
@@ -1695,15 +1695,17 @@ function DiffColorsSettingsRow() {
   );
 }
 
-export function DiffsSettingsPanel() {
+export function DiffsSettingsPanel({ embedded = false }: { readonly embedded?: boolean } = {}) {
   const messages = useMessages();
   const setting = useSearchableSetting();
   const gt = useGT();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
 
+  const Wrapper = embedded ? Fragment : SettingsPageContainer;
+
   return (
-    <SettingsPageContainer>
+    <Wrapper>
       <SettingsSection id="diffs" title={gt`Diffs`}>
         <SettingsRow
           {...setting("diff-layout")}
@@ -1839,7 +1841,7 @@ export function DiffsSettingsPanel() {
         />
         <PullRequestLinksOpenInAppSetting />
       </SettingsSection>
-    </SettingsPageContainer>
+    </Wrapper>
   );
 }
 
@@ -2358,7 +2360,9 @@ export function ThreadsSettingsPanel() {
   );
 }
 
-export function MaintenanceSettingsPanel() {
+export function MaintenanceSettingsPanel({
+  embedded = false,
+}: { readonly embedded?: boolean } = {}) {
   const setting = useSearchableSetting();
   const gt = useGT();
   const settings = useScopedSettings();
@@ -2368,8 +2372,10 @@ export function MaintenanceSettingsPanel() {
   const isEnvironmentScope = scope.environmentIds.length === 1 && environmentId !== null;
   const hasServerTargets = connectedEnvironments.length > 0;
 
+  const Wrapper = embedded ? Fragment : SettingsPageContainer;
+
   return (
-    <SettingsPageContainer>
+    <Wrapper>
       <SettingsSection id="updates" title={gt`Updates`}>
         <SettingsRow
           serverScoped
@@ -2495,7 +2501,7 @@ export function MaintenanceSettingsPanel() {
           }
         />
       </SettingsSection>
-    </SettingsPageContainer>
+    </Wrapper>
   );
 }
 

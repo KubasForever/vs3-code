@@ -655,7 +655,7 @@ export function SourceControlSettingsPanel() {
       )}
 
       <SourceControlWritingSettingsSection />
-      {isVs3ExtensionWebview() ? <DiffsSettingsPanel /> : null}
+      {isVs3ExtensionWebview() ? <DiffsSettingsPanel embedded /> : null}
     </SettingsPageContainer>
   );
 }

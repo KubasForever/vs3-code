@@ -201,18 +201,16 @@ function Vs3RuntimeSettingsPanel() {
   const gt = useGT();
   const setting = useSearchableSetting();
   return (
-    <>
-      <MaintenanceSettingsPanel />
-      <SettingsPageContainer>
-        <SettingsSection id="runtime-info" title={gt`Runtime`}>
-          <SettingsRow
-            {...setting("app-version")}
-            description={APP_DISPLAY_NAME}
-            control={<span className="font-mono text-xs text-muted-foreground">{APP_VERSION}</span>}
-          />
-        </SettingsSection>
-      </SettingsPageContainer>
-    </>
+    <SettingsPageContainer>
+      <MaintenanceSettingsPanel embedded />
+      <SettingsSection id="runtime-info" title={gt`Runtime`}>
+        <SettingsRow
+          {...setting("app-version")}
+          description={APP_DISPLAY_NAME}
+          control={<span className="font-mono text-xs text-muted-foreground">{APP_VERSION}</span>}
+        />
+      </SettingsSection>
+    </SettingsPageContainer>
   );
 }
 
