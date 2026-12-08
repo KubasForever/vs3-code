@@ -2092,7 +2092,7 @@ export default function ChatView(props: ChatViewProps) {
   const showComposerContextStrip =
     !embedded &&
     shouldShowComposerContextStrip({
-      isDraftHeroState,
+      isDraftHeroState: showDraftHeadline,
       persistInActiveThreads: settings.persistComposerContextStrip,
       hasActiveProject: activeProject !== null && !showProviderSubagentBar,
       isGitRepo,

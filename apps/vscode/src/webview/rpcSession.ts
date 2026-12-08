@@ -246,6 +246,20 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       policy.permitsWorkspacePath(input.cwd)
         ? hostEffect(client[WS.vcsRefreshBranch](input))
         : denied(),
+    [WS.subscribeVcsStatus]: (input) =>
+      policy.permitsWorkspacePath(input.cwd)
+        ? hostStream(client[WS.subscribeVcsStatus](input))
+        : Stream.fromEffect(denied()),
+    [WS.vcsRefreshStatus]: (input) =>
+      policy.permitsWorkspacePath(input.cwd)
+        ? hostEffect(client[WS.vcsRefreshStatus](input))
+        : denied(),
+    [WS.vcsListRefs]: (input) =>
+      policy.permitsWorkspacePath(input.cwd) ? hostEffect(client[WS.vcsListRefs](input)) : denied(),
+    [WS.subscribeWorktreeSetup]: (input) =>
+      Stream.fromEffect(verifyThread(input.threadId)).pipe(
+        Stream.flatMap(() => hostStream(client[WS.subscribeWorktreeSetup](input))),
+      ),
     [WS.serverRefreshProviders]: ({
       instanceId,
       cwd,
@@ -303,7 +317,7 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       if (
         policy.threadId !== undefined ||
         !policy.permitsProject(query.projectId) ||
-        query.workspaceStrategy.type !== "root"
+        (query.workspaceStrategy.type !== "root" && query.workspaceStrategy.type !== "worktree")
       )
         return denied();
       const launch = hostEffect(client[ORCH.launchThread](query));

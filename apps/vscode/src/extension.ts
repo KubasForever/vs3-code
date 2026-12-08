@@ -538,10 +538,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     ),
     vscode.commands.registerCommand("vs3code.restoreCheckpoint", (node?: CheckpointTreeNode) =>
       runIdeAction("restoreCheckpoint", async () => {
-        if (!node || node.kind !== "checkpoint") {
+        const target = node?.kind === "checkpoint" ? node : checkpointsTreeView.selection[0];
+        if (!target || target.kind !== "checkpoint") {
           throw new Error("Select a checkpoint from the Checkpoints view.");
         }
-        await checkpointRestore.restoreWithConfirmation(node.checkpoint);
+        await checkpointRestore.restoreWithConfirmation(target.checkpoint);
       }),
     ),
     vscode.commands.registerCommand("vs3code.openAgentTerminal", (node?: ThreadTreeNode) =>

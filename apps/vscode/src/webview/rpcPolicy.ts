@@ -31,6 +31,10 @@ export const PANEL_RPC_METHODS = [
   WS.serverRefreshProviders,
   WS.subscribeVcsBranch,
   WS.vcsRefreshBranch,
+  WS.subscribeVcsStatus,
+  WS.vcsRefreshStatus,
+  WS.vcsListRefs,
+  WS.subscribeWorktreeSetup,
   ORCH.subscribeShell,
   ORCH.subscribeThread,
   ORCH.getThreadProjection,
@@ -176,7 +180,8 @@ export function isConversationCommand(command: OrchestrationV2Command): boolean 
         command.notification === undefined &&
         (command.dispatchMode.type !== "defer_start" ||
           command.dispatchMode.workspaceStrategy === undefined ||
-          command.dispatchMode.workspaceStrategy.type === "root")
+          command.dispatchMode.workspaceStrategy.type === "root" ||
+          command.dispatchMode.workspaceStrategy.type === "worktree")
       );
     case "thread.archive":
     case "thread.unarchive":

@@ -16,9 +16,9 @@ const repoRoot = NodePath.resolve(extensionDir, "../..");
 const previousVsixPath = NodePath.resolve(
   repoRoot,
   "release",
-  "vs3-code-0.1.0-alpha.2-darwin-arm64.vsix",
+  "vs3-code-0.1.0-alpha.3-darwin-arm64.vsix",
 );
-const vsixPath = NodePath.resolve(repoRoot, "release", "vs3-code-0.1.0-alpha.3-darwin-arm64.vsix");
+const vsixPath = NodePath.resolve(repoRoot, "release", "vs3-code-0.1.0-alpha.4-darwin-arm64.vsix");
 const executable =
   process.env.VS3CODE_VSCODE_EXECUTABLE ||
   "/Applications/Visual Studio Code.app/Contents/MacOS/Code";
@@ -40,7 +40,7 @@ const serverSettingsPath = NodePath.join(stateDir, "userdata", "settings.json");
 const fixtureBinary = NodePath.join(tempRoot, "agy");
 const fixtureAgent = NodePath.join(repoRoot, "apps/server/scripts/acp-mock-agent.ts");
 const replayAgent = NodePath.join(repoRoot, "apps/server/scripts/dev-replay-agent.ts");
-const testConversation = "Alpha 2 to Alpha 3 conversation";
+const testConversation = "Alpha 3 to Alpha 4 conversation";
 const quote = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
 const evidenceDir = NodePath.resolve(
   process.env.VS3CODE_EVIDENCE_DIR || NodePath.join(repoRoot, "release", "evidence", "m611"),
@@ -65,11 +65,12 @@ NodeChildProcess.execFileSync("git", [
   "alpha@example.invalid",
 ]);
 const sampleFile = NodePath.join(workspaceDir, "hello.ts");
+NodeFS.writeFileSync(NodePath.join(workspaceDir, ".gitignore"), "ignored.log\n");
 NodeFS.writeFileSync(
   sampleFile,
   "export function greet(name: string): string {\n  return `Hello, ${name} from VS3 Code!`;\n}\n",
 );
-NodeChildProcess.execFileSync("git", ["-C", workspaceDir, "add", "hello.ts"]);
+NodeChildProcess.execFileSync("git", ["-C", workspaceDir, "add", ".gitignore", "hello.ts"]);
 NodeChildProcess.execFileSync("git", ["-C", workspaceDir, "commit", "-qm", "Initial commit"]);
 
 const settingsPath = NodePath.join(profileDir, "User", "settings.json");
@@ -83,6 +84,7 @@ const writeUserSettings = async (theme = "Dark Modern") => {
         "workbench.colorTheme": theme,
         "workbench.startupEditor": "none",
         "workbench.secondarySideBar.defaultVisibility": "visible",
+        "window.dialogStyle": "custom",
         "update.mode": "none",
         "telemetry.telemetryLevel": "off",
         "workbench.enableExperiments": false,
@@ -245,9 +247,17 @@ async function closeVsCode(session) {
 }
 
 async function runCommandPalette(page, commandTitle, excludeTerms = []) {
+  const quickInput = page
+    .locator(".quick-input-widget input.input")
+    .filter({ visible: true })
+    .first();
   await page.keyboard.press("F1");
-  const quickInput = page.locator(".quick-input-widget input").first();
-  await quickInput.waitFor({ timeout: 10_000 });
+  try {
+    await quickInput.waitFor({ timeout: 2_000 });
+  } catch {
+    await page.keyboard.press("Meta+Shift+P");
+    await quickInput.waitFor({ timeout: 10_000 });
+  }
   await quickInput.fill(`>${commandTitle}`);
   let row = page.locator(".quick-input-list .monaco-list-row").filter({ hasText: commandTitle });
   for (const term of excludeTerms) {
@@ -536,7 +546,7 @@ try {
     "--list-extensions",
     "--show-versions",
   ]);
-  NodeAssert.match(installed, /kubasforever\.vs3-code@0\.1\.0-alpha\.3/);
+  NodeAssert.match(installed, /kubasforever\.vs3-code@0\.1\.0-alpha\.4/);
   const savedSettings = JSON.parse(await NodeFSP.readFile(serverSettingsPath, "utf8"));
   await NodeFSP.writeFile(
     serverSettingsPath,
@@ -724,16 +734,26 @@ try {
       .waitFor();
     console.log("[m611-e2e] History search reopened the conversation created in Alpha 2");
 
-    // Click + New conversation in right sidebar.
+    // Click + New conversation in right sidebar and verify restored draft BranchToolbar controls.
     await sidebarFrame.locator('[data-vs3-action="new-conversation"]').click();
+    await sidebarFrame
+      .getByText("What should we build?", { exact: false })
+      .waitFor({ state: "visible", timeout: 10_000 });
     await sidebarFrame
       .locator('[contenteditable="true"]')
       .first()
       .waitFor({ state: "visible", timeout: 10_000 });
+    await sidebarFrame
+      .locator("[data-composer-context-control]")
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: 10_000 });
     await session1.page.screenshot({
       path: NodePath.join(evidenceDir, "05-new-conversation.png"),
     });
-    console.log("[m611-e2e] 05-new-conversation.png captured");
+    console.log(
+      "[m611-e2e] 05-new-conversation.png captured (with Current checkout + ref + permissions)",
+    );
 
     try {
       await checkPicker(session1.page, sidebarFrame);
@@ -742,6 +762,12 @@ try {
       verificationFailures.push(error);
     }
     try {
+      await sidebarFrame
+        .locator("[data-composer-context-control]")
+        .filter({ visible: true })
+        .first()
+        .click();
+      await sidebarFrame.getByText("New worktree", { exact: true }).last().click();
       await selectModel(sidebarFrame, "Write approval");
       await sidebarFrame.locator('[data-chat-provider-model-picker="true"]').first().press("Enter");
       await sidebarFrame
@@ -763,7 +789,94 @@ try {
         .getByText("Created the requested probe file.", { exact: true })
         .last()
         .waitFor({ timeout: 25_000 });
+
+      // Installed Checkpoint Rollback validation on isolated worktree of disposable workspaceDir.
+      const worktreesRaw = NodeChildProcess.execFileSync(
+        "git",
+        ["-C", workspaceDir, "worktree", "list", "--porcelain"],
+        { encoding: "utf8" },
+      );
+      const realWorkspaceDir = NodeFS.realpathSync(workspaceDir);
+      const wtMatch = worktreesRaw
+        .split(/\r?\n\r?\n/)
+        .map((block) => block.match(/^worktree (.+)$/m)?.[1])
+        .find((p) => p && NodeFS.realpathSync(p) !== realWorkspaceDir);
+      NodeAssert.ok(wtMatch, `Expected an isolated worktree in:\n${worktreesRaw}`);
+      const wtDir = NodePath.resolve(wtMatch);
+      const wtHelloFile = NodePath.join(wtDir, "hello.ts");
+      const originalHello = NodeFS.readFileSync(wtHelloFile, "utf8");
+      const modifiedHello =
+        "export function greet(): string {\n  return 'MODIFIED_FOR_ROLLBACK';\n}\n";
+      NodeFS.writeFileSync(wtHelloFile, modifiedHello, "utf8");
+      NodeChildProcess.execFileSync("git", ["-C", wtDir, "add", "hello.ts"]);
+      NodeChildProcess.execFileSync("git", ["-C", wtDir, "commit", "-qm", "Post-checkpoint edit"]);
+
+      // Open VS3 Code Checkpoints TreeView directly.
+      await runCommandPalette(session1.page, "VS3 Code: Focus on Checkpoints View");
+      const checkpointRow = session1.page
+        .locator(".monaco-list-row")
+        .filter({ hasText: /file\(s\)/ })
+        .first();
+      await checkpointRow.waitFor({ timeout: 20_000 });
+      const triggerRestoreCheckpoint = async () => {
+        await checkpointRow.hover();
+        await checkpointRow.locator('[aria-label*="Restore Checkpoint"]').first().click();
+      };
+
+      // 1) Dirty editor buffer rejection (close root editors, open worktree hello.ts, and mark dirty).
+      await runCommandPalette(session1.page, "View: Close All Editors");
+      runVsCodeCli(["--user-data-dir", profileDir, "--extensions-dir", extensionsDir, wtHelloFile]);
+      await session1.page.locator(".tab").filter({ hasText: "hello.ts" }).first().waitFor();
+      await session1.page.locator(".monaco-editor .view-lines").first().click();
+      await session1.page.keyboard.type("// dirty-uncommitted\n");
+      await session1.page.locator(".tab.dirty").first().waitFor({ timeout: 10_000 });
+      await triggerRestoreCheckpoint();
+      await session1.page
+        .getByText(/unsaved editor file/i)
+        .first()
+        .waitFor({ timeout: 15_000 });
+      NodeAssert.equal(NodeFS.readFileSync(wtHelloFile, "utf8"), modifiedHello);
+      await runCommandPalette(session1.page, "File: Revert File");
+
+      // 2) Untracked file collision protection.
+      const untrackedCollisionPath = NodePath.join(wtDir, "untracked-collision.txt");
+      NodeFS.writeFileSync(untrackedCollisionPath, "keep-untracked\n", "utf8");
+      await triggerRestoreCheckpoint();
+      await session1.page
+        .getByText(/uncommitted or untracked change/i)
+        .first()
+        .waitFor({ timeout: 15_000 });
+      NodeAssert.equal(NodeFS.readFileSync(untrackedCollisionPath, "utf8"), "keep-untracked\n");
+      NodeFS.rmSync(untrackedCollisionPath, { force: true });
+
+      // 3) Cancellation without mutation.
+      await triggerRestoreCheckpoint();
+      await session1.page
+        .getByText(/Restore checkpoint/i)
+        .first()
+        .waitFor({ timeout: 15_000 });
+      await session1.page.getByRole("button", { name: "Cancel", exact: true }).click();
+      NodeAssert.equal(NodeFS.readFileSync(wtHelloFile, "utf8"), modifiedHello);
+
+      // 4) Authorized rollback + gitignored preservation + exact restored file contents + root isolation.
+      const ignoredPath = NodePath.join(wtDir, "ignored.log");
+      NodeFS.writeFileSync(ignoredPath, "preserve-ignored-user-data\n", "utf8");
+      await triggerRestoreCheckpoint();
+      await session1.page.getByRole("button", { name: "Restore Checkpoint", exact: true }).click();
+      for (
+        let i = 0;
+        i < 40 && NodeFS.readFileSync(wtHelloFile, "utf8") !== originalHello;
+        i += 1
+      ) {
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      NodeAssert.equal(NodeFS.readFileSync(wtHelloFile, "utf8"), originalHello);
+      NodeAssert.equal(NodeFS.readFileSync(ignoredPath, "utf8"), "preserve-ignored-user-data\n");
+      NodeAssert.equal(NodeFS.readFileSync(sampleFile, "utf8"), originalHello);
+      console.log("[m611-e2e] Installed checkpoint rollback checks PASS");
     } catch (error) {
+      await screenshot(session1.page, "approval-timeout-debug").catch(() => undefined);
+      console.error("[m611-e2e] Installed approval/rollback error:", error);
       verificationFailures.push(new Error("Installed approval flow", { cause: error }));
     }
 

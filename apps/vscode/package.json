@@ -1,7 +1,7 @@
 {
   "name": "vs3-code",
   "displayName": "VS3 Code",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "private": true,
   "description": "Unofficial open-source VS Code extension fork based on T3 Code for multi-agent orchestration.",
   "categories": [
@@ -26,7 +26,7 @@
     "test:extension-host": "vp pack && node test/extension-host/runTest.mjs",
     "build:webview": "cd ../web && vp build --config ../vscode/webview/vite.config.ts",
     "package:server": "node scripts/stage-server.mjs",
-    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.3-darwin-arm64.building.vsix && mv -f ../../release/vs3-code-0.1.0-alpha.3-darwin-arm64.building.vsix ../../release/vs3-code-0.1.0-alpha.3-darwin-arm64.vsix"
+    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.4-darwin-arm64.building.vsix && mv -f ../../release/vs3-code-0.1.0-alpha.4-darwin-arm64.building.vsix ../../release/vs3-code-0.1.0-alpha.4-darwin-arm64.vsix"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
@@ -423,6 +423,11 @@
           "command": "vs3code.compareCheckpointWithWorkingTree",
           "when": "view == vs3code.checkpoints && viewItem == vs3code.checkpoint && !vs3code.restricted",
           "group": "1_diff"
+        },
+        {
+          "command": "vs3code.restoreCheckpoint",
+          "when": "view == vs3code.checkpoints && viewItem == vs3code.checkpoint && !vs3code.restricted",
+          "group": "inline@2"
         },
         {
           "command": "vs3code.restoreCheckpoint",

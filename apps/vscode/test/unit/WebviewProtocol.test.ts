@@ -104,6 +104,13 @@ describe("VS3 Code webview boundary", () => {
     ).toBe(false);
     expect(isConversationCommand({ type: "thread.delete", ...ids })).toBe(false);
     expect(isConversationCommand({ type: "checkpoint.rollback", ...ids } as never)).toBe(false);
+    expect(PANEL_RPC_METHODS).toContain("vcs.listRefs");
+    expect(PANEL_RPC_METHODS).toContain("vcs.refreshStatus");
+    expect(PANEL_RPC_METHODS).toContain("subscribeVcsStatus");
+    expect(PANEL_RPC_METHODS).toContain("subscribeWorktreeSetup");
+    expect(PANEL_RPC_METHODS).not.toContain("vcs.switchRef");
+    expect(PANEL_RPC_METHODS).not.toContain("vcs.createRef");
+    expect(PANEL_RPC_METHODS).not.toContain("vcs.createWorktree");
     expect(PANEL_RPC_METHODS).not.toContain("terminal.write");
     expect(PANEL_RPC_METHODS).not.toContain("server.updateSettings");
     expect(PANEL_RPC_METHODS).not.toContain("server.upsertKeybinding");
