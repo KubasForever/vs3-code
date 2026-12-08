@@ -258,6 +258,10 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
         : denied(),
     [WS.vcsListRefs]: (input) =>
       policy.permitsWorkspacePath(input.cwd) ? hostEffect(client[WS.vcsListRefs](input)) : denied(),
+    [WS.vcsSwitchRef]: (input) =>
+      policy.permitsWorkspacePath(input.cwd)
+        ? hostEffect(client[WS.vcsSwitchRef](input))
+        : denied(),
     [WS.subscribeWorktreeSetup]: (input) =>
       Stream.fromEffect(verifyThread(input.threadId)).pipe(
         Stream.flatMap(() => hostStream(client[WS.subscribeWorktreeSetup](input))),

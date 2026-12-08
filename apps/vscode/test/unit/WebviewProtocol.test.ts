@@ -2,6 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
+  AuthSourceControlWriteScope,
   authScopeResponse,
   type AuthSessionState,
   CommandId,
@@ -122,6 +123,7 @@ describe("VS3 Code webview boundary", () => {
     ).toBe(false);
     expect(isConversationCommand({ type: "thread.delete", ...ids })).toBe(false);
     expect(isConversationCommand({ type: "checkpoint.rollback", ...ids } as never)).toBe(false);
+    expect(PANEL_RPC_METHODS).toContain("vcs.switchRef");
     expect(PANEL_RPC_METHODS).toContain("vcs.listRefs");
     expect(PANEL_RPC_METHODS).toContain("vcs.refreshStatus");
     expect(PANEL_RPC_METHODS).toContain("subscribeVcsStatus");
@@ -131,7 +133,6 @@ describe("VS3 Code webview boundary", () => {
     expect(PANEL_RPC_METHODS).toContain("orchestration.searchThreadStream");
     expect(PANEL_RPC_METHODS).toContain("projects.searchEntries");
     expect(PANEL_RPC_METHODS).not.toContain("projects.searchContents");
-    expect(PANEL_RPC_METHODS).not.toContain("vcs.switchRef");
     expect(PANEL_RPC_METHODS).not.toContain("vcs.createRef");
     expect(PANEL_RPC_METHODS).not.toContain("vcs.createWorktree");
     expect(PANEL_RPC_METHODS).not.toContain("terminal.write");
@@ -171,6 +172,19 @@ describe("VS3 Code webview boundary", () => {
       "orchestration:read",
     ]);
     expect(panelScopes({ ...session, authenticated: false }, true)).toEqual([]);
+    // Checkout is offered only on a session the server already granted source-control writes.
+    expect(
+      panelScopes(
+        {
+          ...session,
+          ...authScopeResponse(["orchestration:read", AuthSourceControlWriteScope]),
+        },
+        false,
+      ),
+    ).toEqual(["orchestration:read", AuthSourceControlWriteScope]);
+    expect(panelScopes({ ...session, permissions: ["orchestration:read"] }, true)).not.toContain(
+      AuthSourceControlWriteScope,
+    );
   });
 
   it("validates provider mutations and denies settings patches outside the editor's responsibilities", () => {

@@ -1,5 +1,6 @@
 import {
   AuthProvidersManageScope,
+  AuthSourceControlWriteScope,
   type AuthSessionState,
   type AuthEnvironmentScope,
   type ProviderInstanceConfig,
@@ -39,6 +40,7 @@ export const PANEL_RPC_METHODS = [
   WS.subscribeVcsStatus,
   WS.vcsRefreshStatus,
   WS.vcsListRefs,
+  WS.vcsSwitchRef,
   WS.subscribeWorktreeSetup,
   WS.projectsSearchEntries,
   ORCH.subscribeShell,
@@ -85,6 +87,9 @@ export function panelScopes(
   if (!session?.authenticated) return [];
   const allowed: readonly AuthEnvironmentScope[] = [
     ...PANEL_SCOPES,
+    // Checkout moves the workspace the panel already reads, so it is offered on the same session
+    // grant the server issues for source-control writes instead of widening the panel's own scopes.
+    AuthSourceControlWriteScope,
     ...(trustedLocalSettings && session.auth.policy === "desktop-managed-local"
       ? (["settings:write", AuthProvidersManageScope] as const)
       : []),
