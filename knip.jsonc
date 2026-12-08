@@ -18,6 +18,21 @@
       "vite": { "entry": [".github/**/*.test.cjs"] },
       "vitest": { "entry": [".github/**/*.test.cjs"] },
     },
+    "apps/vscode": {
+      // `main` points at the bundled extension, so the host never imports these sources directly.
+      "entry": [
+        "src/extension.ts!",
+        "src/server/serverSupervisor.ts!",
+        "webview/main.ts!",
+        "webview/vite.config.ts!",
+        "webview/Wordmark.tsx",
+        "test/extension-host/*.mjs",
+        "test/extension-host/suite.ts",
+        "scripts/*.mjs",
+      ],
+      // `vscode` is supplied by the extension host at runtime, so its types-only package has no import to resolve.
+      "ignoreDependencies": ["@types/vscode"],
+    },
     "evals": {
       // The grader loads these answers by path, as the server loads a definitions file.
       "entry": ["workflow-authoring/fixtures/*.ts"],

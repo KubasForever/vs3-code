@@ -2,6 +2,11 @@
 
 VS3 Code `0.1.0-alpha.6` is a private macOS ARM64 build based on T3 Code checkpoint `886f8e20d2c706867ec29f0a7a21ccdd1f0765f8`.
 
+The M6.1.3 closeout added the host bridge for project-scoped writes and completed the per-setting
+record. Rows marked **KEEP** now state how the setting reaches the server; [section 3](#3-project-scoped-settings-and-the-host-bridge)
+documents the project-scoped keys, including the two that stay with their own hosts.
+[Closeout report](M6_1_3_TECHNICAL_CLOSEOUT_REPORT.md)
+
 [Extension presentation policy](../../apps/web/src/vs3ExtensionCapabilities.ts) · [Extension RPC policy](../../apps/vscode/src/webview/rpcPolicy.ts)
 
 ## Disposition Legend
@@ -130,7 +135,7 @@ Sources: [provider panel](../../apps/web/src/components/settings/ProviderSetting
 
 ### 2.6 Projects (`/settings/projects`), Git & pull requests (`/settings/source-control`), Worktrees (`/settings/worktrees`), Runtime (`/settings/connections`)
 
-- **Projects**: `Name`, `Project icon`, `Pin`, `Archive`, `Model`, `Workspace`, `Actions`, `Repositories` (`trackedFolders`), `Worktree layout`, `Checkouts` grouping, `Remove` — **KEEP**.
+- **Projects**: `Name`, `Project icon`, `Pin`, `Archive`, `Model`, `Workspace`, `Actions`, `Repositories` (`trackedFolders`), `Worktree layout`, `Checkouts` grouping, `Remove` — **KEEP**, written through `projectsMutate` for the workspace's projects ([section 3](#3-project-scoped-settings-and-the-host-bridge)).
 - **Git & pull requests** (consolidated `/settings/source-control` + relocated Diffs): `Diff layout`, `Hide whitespace changes`, `Default diff file state`, `Diff colors`, `Open PRs/changes proactively`, (**MOVE** from Diffs). PR links go through the native external-link flow, plus `Automatically pull`, `Remove agent credits when merging`, `Default merge method`, `Commit and pull request writing`, `Review guides`, `Source control providers/hosts` (**KEEP**).
 - **Worktrees**: `Worktree location`, `Start from remote`, `Submodules`, `Worktree branch naming`, `Automatic worktree cleanup`, `Worktree layout` — **KEEP**.
 - **Runtime** (`/settings/connections` simplified): Retains `Provider update checks`, `Continue threads after restarts`, `Background activity`, `Keep awake while agents work`, `Artifacts and logs` retention and `Version` (`About`). Immediate cleanup requires a separate upstream RPC. Diagnostics, status and restart are native commands. Hides remote host registration, SSH/WSL/Tailscale/T3 Connect, load balancing, pull request sharing (**HIDE** / **DEFER**).
@@ -145,10 +150,90 @@ Sources: [provider panel](../../apps/web/src/components/settings/ProviderSetting
 - **Voice (`/settings/voice`)**: **BLOCKED** / **DEFER** (`desktopBridge.appleSpeech`, HTTP `/api/voice/*`, WS `openSpeechStream` blocked; composer mic hidden in `VS3CODE_WEBVIEW`).
 - **Sharing & access (`/settings/access`)**: **BLOCKED** / **HIDE** (`access:*` / `relay:*` scopes never granted; T3 Connect / Tailscale / WSL / guest links disabled).
 
+## 3. Project-scoped settings and the host bridge
+
+Every project-scoped key below is an override entry: an absent key inherits the environment value
+(and then `t3.json` where the key is file-backed). Entries are written whole through
+`serverUpdateSettings.projectSettingsOverrides`; the bridge reviews each entry, keeps keys it does not
+expose exactly as stored, and turns an entry left with no keys into `null` so the project inherits
+again. `resolveProjectSettings(settings, projectId)` is the single resolver every consumer reads.
+
+| Setting                        | Key                                 | Panel               | Environment default              | Consumer                         | Bridge disposition                                                              |
+| ------------------------------ | ----------------------------------- | ------------------- | -------------------------------- | -------------------------------- | ------------------------------------------------------------------------------- |
+| Default model                  | `defaultModelSelection`             | Threads             | `null`                           | Thread launch, composer defaults | **WRITE** (reviewed)                                                            |
+| Default permissions            | `defaultRuntimeMode`                | Threads             | `full-access`                    | Thread launch                    | **WRITE**                                                                       |
+| Default workspace              | `defaultThreadEnvMode`              | Threads             | inherits `t3.json`, then `local` | Thread launch                    | **WRITE**                                                                       |
+| Auto-settle merged threads     | `sidebarAutoSettleOnMerge`          | Threads             | `true`                           | Server thread settlement         | **WRITE**                                                                       |
+| Auto-settle after days         | `sidebarAutoSettleAfterDays`        | Threads             | `7`                              | Server thread settlement         | **WRITE** (nullable)                                                            |
+| Keep PR threads when settling  | `sidebarAutoSettleKeepPullRequests` | Threads             | `false`                          | Server thread settlement         | **WRITE**                                                                       |
+| Response streaming             | `responseStreamingMode`             | Threads             | `paragraph`                      | Provider stream                  | **WRITE**                                                                       |
+| Text generation model          | `textGenerationModelSelection`      | Threads             | Codex text model                 | Server titles, reviews           | **WRITE**                                                                       |
+| Thread title instructions      | `threadTitleInstructions`           | Threads             | `""`                             | Server title generation          | **WRITE**                                                                       |
+| Automatically pull             | `defaultAutoPull`                   | Git & pull requests | `false`                          | Project git pull                 | **WRITE**                                                                       |
+| Source-control writing style   | `sourceControlWritingStyle`         | Git & pull requests | `{}` (built-in style)            | Commit/PR writing                | **WRITE**                                                                       |
+| Source-control writer model    | `sourceControlWriterModelSelection` | Git & pull requests | `null`                           | Commit/PR writing                | **WRITE** (nullable)                                                            |
+| Review guide model             | `reviewGuideModelSelection`         | Git & pull requests | `null`                           | Review guides                    | **WRITE** (nullable)                                                            |
+| Review guide instructions      | `reviewGuideInstructions`           | Git & pull requests | `""`                             | Review guides                    | **WRITE**                                                                       |
+| Merge method                   | `pullRequestMergeMethod`            | Git & pull requests | `null`                           | PR merge                         | **WRITE** (nullable)                                                            |
+| Remove agent credits on merge  | `removeAgentCreditsOnMerge`         | Git & pull requests | `false`                          | PR merge                         | **WRITE**                                                                       |
+| Worktree cleanup               | `worktreeCleanup`                   | Worktrees           | `null` (environment policy)      | Server worktree cleanup          | **WRITE**                                                                       |
+| Start from remote              | `newWorktreesStartFromOrigin`       | Worktrees           | `true`                           | Worktree creation                | **WRITE**                                                                       |
+| Submodules                     | `worktreeSubmodules`                | Worktrees           | `null`                           | Worktree creation                | **WRITE**                                                                       |
+| Branch naming                  | `branchNamingMode`                  | Worktrees           | `static`                         | Branch creation                  | **WRITE**                                                                       |
+| Branch prefix                  | `branchNamePrefix`                  | Worktrees           | `t3`                             | Branch creation                  | **WRITE**                                                                       |
+| Branch instructions            | `branchNameInstructions`            | Worktrees           | `""`                             | Branch creation                  | **WRITE**                                                                       |
+| Continue after restarts        | `continueThreadsAfterServerUpdate`  | Runtime             | `true`                           | Restart continuation             | **WRITE**                                                                       |
+| Project scripts                | `defaultProjectScripts`             | Projects            | `[]`                             | Host script run                  | **WRITE** (also requires `orchestration:operate`)                               |
+| Project MCP servers            | `mcpServers`                        | Tools (hidden)      | `{}`                             | Agent MCP session                | **PRESERVE ONLY** (needs `providers:manage`; Tools is outside the accepted IA)  |
+| Disabled skills                | `disabledSkills`                    | —                   | `[]`                             | Agent skill list                 | **PRESERVE ONLY** (no skill editor in the retained IA)                          |
+| Agent browser access           | `enableAgentBrowserAccess`          | Browser (hidden)    | `true`                           | Agent browser                    | **PRESERVE ONLY** (Browser is `DEFER`)                                          |
+| Agent device access            | `enableAgentDeviceAccess`           | Devices (hidden)    | `false`                          | Agent devices                    | **PRESERVE ONLY** (Devices is `DEFER`)                                          |
+| Speech custom words            | `speechProjectCustomWords`          | Voice (hidden)      | `[]`                             | Dictation                        | **PRESERVE ONLY** (Voice is `BLOCKED`)                                          |
+| Per-project provider instances | `providerInstances` (in an entry)   | Providers           | inherited                        | Provider availability            | **BLOCKED** (`projectProviderInstanceOverrides: false`; stored value preserved) |
+
+Project identity and folder actions use `projectsMutate`, which the bridge now admits only from the
+Settings surface:
+
+| Action                         | Mutation                                                                       | Scope             | Bridge rule                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------ | ----------------- | ------------------------------------------------------------------------ |
+| Rename, icon, pin, archive     | `project.update` (title/icon/pinned/archived)                                  | Workspace project | Accepted; requires `orchestration:operate`.                              |
+| Repositories (tracked folders) | `project.update` (`trackedFolders`, `trackFolders`, `untrackFolders`)          | Workspace project | Accepted only when every path resolves inside an open workspace folder.  |
+| Project scripts                | `project.update` (`scripts`)                                                   | Workspace project | Accepted; the server also requires `settings:write`.                     |
+| Project defaults               | `project.update` (`defaultModelSelection`, `defaultThreadEnvMode`, `autoPull`) | Workspace project | Accepted.                                                                |
+| Workspace root                 | `project.update` (`workspaceRoot`)                                             | —                 | **REFUSED**: the project's root was chosen when the workspace opened.    |
+| Remove project                 | `project.delete`                                                               | Workspace project | Accepted; requires `orchestration:operate` and the panel's confirmation. |
+| Add project                    | `project.create`                                                               | —                 | **REFUSED**: workspace folders own project addition.                     |
+
+### 3.1 Dynamically generated controls
+
+Provider controls are generated from live data, so the authoritative source is the schema, not a fixed
+field list.
+
+- **Instance list** — `providerInstances` in `ServerSettings`; each entry has `driver`, `displayName`,
+  `enabled`, optional `accentColor`/`usageAccess`, an optional `environment` list and a driver-specific
+  `config` decoded by that driver's schema. The bridge projects `driver`, `displayName`, resolved
+  `enabled`, `accentColor`, `usageAccess`, and — for Antigravity only — `config` with `apiKey` replaced
+  by `••••••`. Other drivers' `config` and every `environment` entry are withheld, and a write that
+  needs them is refused rather than round-tripped (`isSupportedProviderMutation`).
+- **Antigravity config family** — `AntigravitySettings`: `binaryPath`, `authMethod`, `gcpProject`,
+  `gcpLocation`, `customModels`, optional `apiKey`. Excess properties are rejected (`onExcessProperty:
+  "error"`), so a client cannot smuggle an unknown field through the panel.
+- **Models, favorites, effort, hidden models** — `providerModelPreferences`, `favorites`,
+  `setModelFavorites`, `setModelsHidden`, `setProviderModelOrder`, `migrateModelPreferences`. All are
+  admitted by the bridge; they are environment scope, decoded by the server, and carry no credentials.
+- **Capability-driven visibility** — the panel reads `ExecutionEnvironmentDescriptor.capabilities` to
+  decide which controls exist (`projectSettingsOverrides`, `projectProviderInstanceOverrides`,
+  `threadAutoSettlement`, `usageLimitSources`, `providerWorkspaceSnapshotsOnDemand`, `modelCatalogRefresh`,
+  and the rest). VS3 Code overrides only what the webview transport changes (`wsAckWindow: 1`) and
+  hides project provider overrides; every other flag comes from the server.
+- **Search and route gating** — `vs3ExtensionCapabilities.ts` admits the eight retained routes and
+  their search ids. Dynamically generated shortcut and source-control credential entries are excluded
+  from Settings search, and a removed route redirects instead of rendering.
+
 ## Source and verification references
 
 - [Settings search registrations](../../apps/web/src/components/settings/settingsSearch.ts) contain the upstream labels and platform/scope flags. The [Alpha 6 capability policy](../../apps/web/src/vs3ExtensionCapabilities.ts) explicitly admits reviewed Settings routes and search IDs.
-- The [Settings bridge](../../apps/vscode/src/webview/rpcPolicy.ts) admits supported environment patches. It does not admit generic project override writes. The existing project association and projected model preferences remain available, and local upgrade leaves server data in place.
+- The [Settings bridge](../../apps/vscode/src/webview/rpcPolicy.ts) admits supported environment patches and reviewed project override entries ([section 3](#3-project-scoped-settings-and-the-host-bridge)). It still refuses provider environment/config writes, project provider-instance overrides and project creation. Local upgrade leaves server data in place.
 - Hidden settings stay in their existing persistence stores. They are not reset, revoked, or copied into VS Code settings during upgrade. Confidence levels and installed evidence are recorded in the [milestone report](M6_1_3_SETTINGS_RATIONALIZATION_REPORT.md).
 - Native equivalents were checked against [VS Code contribution points](https://code.visualstudio.com/api/references/contribution-points#contributes.keybindings), [Webview theming](https://code.visualstudio.com/api/extension-guides/webview#theming-webview-content), and [Workspace Trust](https://code.visualstudio.com/api/extension-guides/workspace-trust). Upstream routes and consumers take their behavior from the pinned source. The public T3 Code help pages for [appearance](https://t3.codes/docs/appearance), [project overrides](https://t3.codes/docs/project-settings), [keybindings](https://t3.codes/docs/keybindings), [browser](https://t3.codes/docs/browser), [SnapShots](https://t3.codes/docs/snap-shot), [voice](https://t3.codes/docs/voice-input), [source control](https://t3.codes/docs/source-control), and [remote access](https://t3.codes/docs/remote-access) were used as comparisons.
 

@@ -37,9 +37,11 @@ import {
   isSupportedProviderMutation,
   panelScopes,
   panelSettingsScopes,
+  projectMutationScopes,
   isConversationCommand,
   panelDescriptor,
   publicSettings,
+  reviewedProjectOverrides,
   scopeShellStream,
 } from "./rpcPolicy.ts";
 import { decodeRpcFrame } from "./protocol.ts";
@@ -363,10 +365,24 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       )
         return yield* denied();
 
+      const settings =
+        mutation?.operation === "upsert" || patch.projectSettingsOverrides !== undefined
+          ? yield* readSettings()
+          : undefined;
+      let nextPatch = patch;
+      if (patch.projectSettingsOverrides !== undefined) {
+        const reviewed = reviewedProjectOverrides(
+          patch.projectSettingsOverrides,
+          settings!,
+          policy.permitsProject,
+        );
+        if (reviewed === null) return yield* denied();
+        nextPatch = { ...patch, projectSettingsOverrides: reviewed };
+      }
+
       let next = mutation;
       if (mutation?.operation === "upsert") {
-        const settings = yield* readSettings();
-        const current = settings.providerInstances[mutation.instanceId];
+        const current = settings!.providerInstances[mutation.instanceId];
         if (current !== undefined && current.driver !== mutation.instance.driver)
           return yield* denied();
         // These values are deliberately absent from the Settings webview's projection.
@@ -380,12 +396,22 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       }
       const updated = yield* hostEffect(
         client[WS.serverUpdateSettings]({
-          patch,
+          patch: nextPatch,
           ...(next === undefined ? {} : { providerInstanceMutation: next }),
         }),
       );
       return publicSettings(updated, policy.permitsProject, canManageProviders());
     }),
+    [WS.projectsMutate]: (mutation) => {
+      const required = projectMutationScopes(
+        mutation,
+        policy.permitsProject,
+        policy.permitsWorkspacePath,
+      );
+      const allowed = scopes();
+      if (required === null || !required.every((scope) => allowed.includes(scope))) return denied();
+      return hostEffect(client[WS.projectsMutate](mutation));
+    },
     [WS.providerAuthSubscribe]: (query) =>
       Stream.unwrap(
         verifyAntigravity(query.instanceId).pipe(

@@ -1,4 +1,5 @@
 import {
+  AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   authScopeResponse,
@@ -29,8 +30,11 @@ import {
   panelSettingsScopes,
   PANEL_RPC_METHODS,
   panelDescriptor,
+  projectMutationScopes,
   publicSettings,
+  reviewedProjectOverrides,
   scopeShellStream,
+  SETTINGS_RPC_METHODS,
 } from "../../src/webview/rpcPolicy.ts";
 
 const encodeSettings = Schema.encodeSync(Schema.toCodecJson(ServerSettings));
@@ -113,6 +117,8 @@ describe("VS3 Code webview boundary", () => {
     expect(PANEL_RPC_METHODS).not.toContain("vcs.createWorktree");
     expect(PANEL_RPC_METHODS).not.toContain("terminal.write");
     expect(PANEL_RPC_METHODS).not.toContain("server.updateSettings");
+    expect(PANEL_RPC_METHODS).not.toContain("projects.mutate");
+    expect(SETTINGS_RPC_METHODS).toContain("projects.mutate");
     expect(PANEL_RPC_METHODS).not.toContain("server.upsertKeybinding");
   });
 
@@ -166,6 +172,14 @@ describe("VS3 Code webview boundary", () => {
     expect(panelSettingsScopes({ defaultTheme: "fixture-theme" }, undefined)).toBeNull();
     expect(panelSettingsScopes({ defaultAppearance: "light" }, undefined)).toBeNull();
     expect(panelSettingsScopes({ providerInstances: {} }, mutation)).toBeNull();
+    expect(
+      panelSettingsScopes(
+        {
+          projectSettingsOverrides: { [ProjectId.make("project-mine")]: { defaultAutoPull: true } },
+        },
+        undefined,
+      ),
+    ).toEqual([AuthSettingsWriteScope]);
     expect(isSupportedProviderMutation(mutation)).toBe(true);
     expect(
       isSupportedProviderMutation({
@@ -364,6 +378,134 @@ describe("VS3 Code webview boundary", () => {
       patch: { title: "Updated" },
     } as never);
     expect(allowedPatch.kind).toBe("thread.patched");
+  });
+
+  it("reviews project overrides against open projects and keeps unreviewed keys as stored", () => {
+    const mine = ProjectId.make("project-mine");
+    const other = ProjectId.make("project-other");
+    const instanceId = ProviderInstanceId.make("antigravityFixture");
+    const settings = {
+      projectSettingsOverrides: {
+        [mine]: {
+          defaultAutoPull: true,
+          providerInstances: { [instanceId]: { enabled: false } },
+          mcpServers: { fixture: { enabled: true } },
+        },
+      },
+    };
+    const onlyMine = (id: ProjectId) => id === mine;
+
+    // The entry replaces the keys this window reviews; everything else survives whole.
+    expect(
+      reviewedProjectOverrides(
+        { [mine]: { sidebarAutoSettleAfterDays: 3, enableAgentBrowserAccess: true } },
+        settings,
+        onlyMine,
+      ),
+    ).toEqual({
+      [mine]: {
+        providerInstances: { [instanceId]: { enabled: false } },
+        mcpServers: { fixture: { enabled: true } },
+        sidebarAutoSettleAfterDays: 3,
+      },
+    });
+    // Deleting the last reviewed key inherits again, unless unreviewed keys remain.
+    expect(reviewedProjectOverrides({ [mine]: {} }, settings, onlyMine)).toEqual({
+      [mine]: {
+        providerInstances: { [instanceId]: { enabled: false } },
+        mcpServers: { fixture: { enabled: true } },
+      },
+    });
+    expect(
+      reviewedProjectOverrides({ [mine]: {} }, { projectSettingsOverrides: {} }, onlyMine),
+    ).toEqual({ [mine]: null });
+    expect(reviewedProjectOverrides({ [mine]: null }, settings, onlyMine)).toEqual({
+      [mine]: null,
+    });
+
+    // Cross-project writes and entries that do not decode are refused outright.
+    expect(
+      reviewedProjectOverrides({ [other]: { defaultAutoPull: true } }, settings, onlyMine),
+    ).toBeNull();
+    expect(
+      reviewedProjectOverrides(
+        { [mine]: { sidebarAutoSettleAfterDays: "three" } } as never,
+        settings,
+        onlyMine,
+      ),
+    ).toBeNull();
+    expect(
+      reviewedProjectOverrides(
+        { [mine]: { branchNamingMode: "unlisted" } } as never,
+        settings,
+        onlyMine,
+      ),
+    ).toBeNull();
+  });
+
+  it("permits project edits for open projects and blocks creating, relocating and foreign projects", () => {
+    const mine = ProjectId.make("project-mine");
+    const other = ProjectId.make("project-other");
+    const permitsProject = (id: ProjectId) => id === mine;
+    const permitsPath = (path: string) => path.startsWith("/workspace/");
+    const commandId = CommandId.make("cmd-project");
+    const rename = {
+      type: "project.update",
+      commandId,
+      projectId: mine,
+      title: "Renamed",
+    } as const;
+    const scopes = (mutation: Parameters<typeof projectMutationScopes>[0]) =>
+      projectMutationScopes(mutation, permitsProject, permitsPath);
+
+    expect(scopes(rename)).toEqual([AuthOrchestrationOperateScope]);
+    expect(scopes({ ...rename, scripts: [] })).toEqual([
+      AuthOrchestrationOperateScope,
+      AuthSettingsWriteScope,
+    ]);
+    expect(
+      scopes({
+        ...rename,
+        trackedFolders: [{ path: "/workspace/vendor", name: "vendor" }],
+      }),
+    ).toEqual([AuthOrchestrationOperateScope]);
+    expect(scopes({ type: "project.delete", commandId, projectId: mine })).toEqual([
+      AuthOrchestrationOperateScope,
+    ]);
+
+    expect(scopes({ ...rename, projectId: other })).toBeNull();
+    expect(scopes({ ...rename, workspaceRoot: "/elsewhere" })).toBeNull();
+    expect(scopes({ ...rename, trackedFolders: [{ path: "/etc", name: "etc" }] })).toBeNull();
+    expect(scopes({ ...rename, untrackFolders: ["/etc/passwd"] })).toBeNull();
+    expect(
+      scopes({
+        type: "project.create",
+        commandId,
+        projectId: mine,
+        title: "New",
+        workspaceRoot: "/workspace/new",
+      }),
+    ).toBeNull();
+  });
+
+  it("projects whole project override entries for open projects only", () => {
+    const mine = ProjectId.make("project-mine");
+    const other = ProjectId.make("project-other");
+    const settings = publicSettings(
+      {
+        ...DEFAULT_SERVER_SETTINGS,
+        projectSettingsOverrides: {
+          [mine]: { defaultAutoPull: true, branchNamePrefix: "vs3/" },
+          [other]: { defaultAutoPull: false },
+        },
+      },
+      (id) => id === mine,
+    );
+    expect(settings.projectSettingsOverrides[mine]).toEqual({
+      defaultAutoPull: true,
+      branchNamePrefix: "vs3/",
+    });
+    expect(settings.projectSettingsOverrides[other]).toBeUndefined();
   });
 
   it("sets wsAckWindow to 1 in panelDescriptor for postMessage flow control", () => {

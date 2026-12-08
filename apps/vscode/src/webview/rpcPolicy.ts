@@ -11,12 +11,17 @@ import {
   ProjectId,
   PROVIDER_DISPLAY_NAMES,
   type ExecutionEnvironmentDescriptor,
+  type ProjectMutation,
   type ThreadId,
 } from "@t3tools/contracts";
 import {
   AntigravitySettings,
   DEFAULT_SERVER_SETTINGS,
+  keepUnknownOverrideKeys,
+  PROJECT_SCOPED_SERVER_SETTING_KEYS,
+  ProjectSettingsOverrides,
   type ServerSettingsPatch,
+  requiredScopesForProjectMutation,
   requiredScopesForServerSettingsPatch,
   resolveProviderInstanceEnabled,
   type ServerSettings,
@@ -61,6 +66,7 @@ export const PROVIDER_SETUP_RPC_METHODS = [
 export const SETTINGS_RPC_METHODS = [
   ...PANEL_RPC_METHODS,
   WS.serverUpdateSettings,
+  WS.projectsMutate,
   ...PROVIDER_SETUP_RPC_METHODS,
 ] as const;
 
@@ -122,6 +128,7 @@ const SETTINGS_KEYS = new Set([
   "enableProviderUpdateChecks",
   "continueThreadsAfterServerUpdate",
   "keepAwakeWhileAgentsWork",
+  "projectSettingsOverrides",
 ]);
 
 export function panelSettingsScopes(
@@ -133,6 +140,81 @@ export function panelSettingsScopes(
   if (mutation === undefined) return requiredScopesForServerSettingsPatch(patch);
   if (keys.length === 0) return [AuthProvidersManageScope];
   return [...requiredScopesForServerSettingsPatch(patch), AuthProvidersManageScope];
+}
+
+/**
+ * A project override is a whole-entry write over data the Settings editor only partly renders, so
+ * this window may review the keys it exposes and must leave the rest exactly as stored. Provider
+ * instances, MCP servers, skills and the browser/device/voice switches stay with their own hosts.
+ */
+const UNREVIEWED_PROJECT_OVERRIDE_KEYS: ReadonlySet<string> = new Set([
+  "providerInstances",
+  "mcpServers",
+  "disabledSkills",
+  "enableAgentBrowserAccess",
+  "enableAgentDeviceAccess",
+  "speechProjectCustomWords",
+]);
+const REVIEWED_PROJECT_OVERRIDE_KEYS: ReadonlySet<string> = new Set(
+  PROJECT_SCOPED_SERVER_SETTING_KEYS.filter((key) => !UNREVIEWED_PROJECT_OVERRIDE_KEYS.has(key)),
+);
+
+export type ProjectOverridesPatch = NonNullable<ServerSettingsPatch["projectSettingsOverrides"]>;
+
+const decodeProjectOverrideEntry = Schema.decodeUnknownOption(
+  keepUnknownOverrideKeys(ProjectSettingsOverrides),
+);
+
+/** Null rejects the write: an entry that does not decode, or a project this window does not own. */
+export function reviewedProjectOverrides(
+  patch: ProjectOverridesPatch,
+  settings: Pick<ServerSettings, "projectSettingsOverrides">,
+  permitsProject: (id: ProjectId) => boolean,
+): ProjectOverridesPatch | null {
+  const reviewed: Record<string, ProjectSettingsOverrides | null> = {};
+  for (const [id, entry] of Object.entries(patch)) {
+    const projectId = ProjectId.make(id);
+    if (!permitsProject(projectId)) return null;
+    const stored = settings.projectSettingsOverrides[projectId];
+    if (entry === null) {
+      reviewed[projectId] = null;
+      continue;
+    }
+    const decoded = decodeProjectOverrideEntry(entry);
+    if (decoded._tag === "None") return null;
+    const next: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(stored ?? {})) {
+      if (!REVIEWED_PROJECT_OVERRIDE_KEYS.has(key)) next[key] = value;
+    }
+    for (const [key, value] of Object.entries(decoded.value)) {
+      if (REVIEWED_PROJECT_OVERRIDE_KEYS.has(key)) next[key] = value;
+    }
+    // An entry left with nothing inherits again, as the Settings editor's own reset expects.
+    reviewed[projectId] = Object.keys(next).length === 0 ? null : next;
+  }
+  return reviewed as ProjectOverridesPatch;
+}
+
+/**
+ * Null rejects the mutation. Projects open in this workspace are the only ones the Settings editor
+ * may change, and the folders it tracks or forgets must already be inside the workspace, so the
+ * webview cannot widen a project's reach on disk. Creating projects belongs to the host.
+ */
+export function projectMutationScopes(
+  mutation: ProjectMutation,
+  permitsProject: (id: ProjectId) => boolean,
+  permitsWorkspacePath: (path: string) => boolean,
+): readonly AuthEnvironmentScope[] | null {
+  if (mutation.type === "project.create" || !permitsProject(mutation.projectId)) return null;
+  if (mutation.type === "project.delete") return requiredScopesForProjectMutation(mutation);
+  if (mutation.workspaceRoot !== undefined) return null;
+  const paths = [
+    ...(mutation.trackedFolders ?? []).map((folder) => folder.path),
+    ...(mutation.trackFolders ?? []).map((folder) => folder.path),
+    ...(mutation.untrackFolders ?? []),
+  ];
+  if (!paths.every((path) => permitsWorkspacePath(path))) return null;
+  return requiredScopesForProjectMutation(mutation);
 }
 
 const decodeAntigravityConfig = Schema.decodeUnknownOption(AntigravitySettings);
@@ -346,20 +428,12 @@ export function publicSettings(
         publicProviderInstance(instance, settingsEditor),
       ]),
     ),
+    // Whole entries: the editor rebuilds an override from what it reads, so a trimmed entry
+    // would erase the keys it never saw.
     projectSettingsOverrides: Object.fromEntries(
       Object.entries(settings.projectSettingsOverrides)
         .filter(([id]) => permitsProject(ProjectId.make(id)))
-        .map(([id, override]) => [
-          id,
-          {
-            ...(override.defaultModelSelection === undefined
-              ? {}
-              : { defaultModelSelection: override.defaultModelSelection }),
-            ...(override.providerInstances === undefined
-              ? {}
-              : { providerInstances: override.providerInstances }),
-          },
-        ]),
+        .map(([id, override]) => [id, { ...override }]),
     ),
   };
 }
