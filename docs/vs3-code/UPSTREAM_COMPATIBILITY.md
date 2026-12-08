@@ -126,3 +126,12 @@ The Alpha 6 closeout tightens the search classification to reviewed IDs. The web
 ## Alpha 7 local settings and feature parity
 
 Phase A scopes the existing Settings adapter and puts the provider test environment in the VS3 Code validation path. The guarded project edits use the original server settings and project mutation contracts. The `apps/web` changes are scoped to VS3 Code. `ChatView` raises the draft project control above the loading overlay. `ProjectSettingsPanel` hides cross-checkout splitting, arbitrary icon files and destructive project removal. Phase B adds extension-host adapters for scoped history search, thread find, workspace entries and thread operations. It uses the original command, provider and project default contracts without changing their server implementations. See the [technical closeout](M6_1_3_TECHNICAL_CLOSEOUT_REPORT.md) and [parity report](M6_2_FEATURE_PARITY_REPORT.md).
+
+## Alpha 8 bridge divergence
+
+Alpha 8 adds exactly one bridge capability on top of the Alpha 7 surface: `vcs.switchRef`, forwarded
+only for a `cwd` inside an associated workspace folder and only when the session already holds
+`source-control:write`. The upstream `BranchToolbar` and thread branch switch call the same RPC, so no
+component had to change. `vcs.createRef`, `vcs.createWorktree`, terminal and preview calls remain
+outside the panel. Settings, project overrides, provider projection and trust checks are unchanged
+from Alpha 7. The [ledger](M6_2_1_COMPLETION_LEDGER.md) records the remaining divergences per feature.

@@ -3,7 +3,9 @@
 VS3 Code `0.1.0-alpha.6` is a private macOS ARM64 build based on T3 Code checkpoint `886f8e20d2c706867ec29f0a7a21ccdd1f0765f8`.
 
 The M6.1.3 closeout added the host bridge for project-scoped writes and completed the per-setting
-record. Rows marked **KEEP** now state how the setting reaches the server; [section 3](#3-project-scoped-settings-and-the-host-bridge)
+record. M6.2.1 changed no setting, category or override key; it added a scoped `vcs.switchRef` bridge
+call and recorded the parity results in the [completion report](M6_2_1_COMPLETION_REPORT.md).
+Rows marked **KEEP** now state how the setting reaches the server; [section 3](#3-project-scoped-settings-and-the-host-bridge)
 documents the project-scoped keys, including the two that stay with their own hosts.
 [Closeout report](M6_1_3_TECHNICAL_CLOSEOUT_REPORT.md)
 

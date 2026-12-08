@@ -106,3 +106,14 @@ Milestones are sequential, incremental, and designed to validate architectural a
 ### M6.2 — Relevant Feature Parity (`0.1.0-alpha.7`)
 
 Phase A closed the assigned project settings and isolated provider validation issues. Alpha 7 adds guarded sidebar search, workspace discovery and thread operations. Installed certification remains open for parts of the approved scope. M7 remains gated by the open milestones in the [parity report](M6_2_FEATURE_PARITY_REPORT.md). Earlier M5 platform certification requirements still apply.
+
+### M6.2.1 — Feature parity completion (`0.1.0-alpha.8`)
+
+A [frozen completion ledger](M6_2_1_COMPLETION_LEDGER.md) assigns `A01–A13`, `B01–B26` and
+`C01–C03` to the 42 outstanding rows. Provider adapters were verified with reproducible fixture
+suites, which moved six rows to verified and Kiro to partial; no row was promoted on the strength of
+compiling files. The bridge now admits `vcs.switchRef` for an associated workspace path when the
+session already holds `source-control:write`, which unblocks the branch toolbar and thread branch
+switch. The three security blockers stay blocked with written safe alternatives. Verified relevant
+parity is 34/70 (48.6%). The [completion report](M6_2_1_COMPLETION_REPORT.md) records the open
+gates; M7 remains gated.

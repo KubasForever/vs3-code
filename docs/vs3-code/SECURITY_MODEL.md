@@ -108,3 +108,7 @@ Project settings writes are restricted to the active managed environment and to 
 ## Alpha 7 discovery and native thread defaults
 
 The extension intersects server-side history searches with associated project IDs and filters returned matches and thread summaries. An editor panel pinned to a single thread can search only that thread. Workspace file suggestions require a canonical associated root, and the response is filtered through the same path guard. Thread lifecycle commands remain scoped by target and the original server permission checks. The native thread command selects from the managed server's provider catalog and applies scoped project defaults after checking Workspace Trust and association.
+
+## Alpha 8 scoped checkout
+
+The panel may call `vcs.switchRef` only for a `cwd` that resolves inside a workspace folder associated with the window, and only when the authenticated session was already granted `source-control:write` by the managed server. `panelScopes` offers that scope from the session's own permission list, so a narrower session is still denied; no scope is synthesised and no other VCS mutation was opened. The checks run on the forwarded call, not in the renderer.

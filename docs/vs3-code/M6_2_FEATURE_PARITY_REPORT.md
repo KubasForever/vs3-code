@@ -1,5 +1,9 @@
 # M6.2 relevant feature parity
 
+> This report records the M6.2 state at `902dccfcf7`. M6.2.1 superseded it with provider adapter
+> verification, one scoped checkout bridge change and a frozen ledger; see the
+> [M6.2.1 completion report](M6_2_1_COMPLETION_REPORT.md). The verdict below is historical.
+
 ## Verdict
 
 **`M6_2_PARTIALLY_READY`**
