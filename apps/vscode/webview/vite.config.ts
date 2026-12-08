@@ -1,6 +1,7 @@
 import * as NodeURL from "node:url";
 import { defineConfig, mergeConfig } from "vite-plus";
 import webConfig from "../../web/vite.config.ts";
+import extensionPackage from "../package.json";
 
 const extension = new URL("../", import.meta.url);
 
@@ -30,6 +31,7 @@ export default defineConfig((env) => {
       ],
       define: {
         "import.meta.env.VS3CODE_WEBVIEW": "true",
+        "import.meta.env.VS3CODE_EXTENSION_VERSION": JSON.stringify(extensionPackage.version),
         "import.meta.env.VS3CODE_BRIDGE_ORIGIN": '"https://vs3.vscode.invalid"',
         "import.meta.env.VITE_CLERK_PUBLISHABLE_KEY": '""',
         "import.meta.env.VITE_T3CODE_RELAY_URL": '""',

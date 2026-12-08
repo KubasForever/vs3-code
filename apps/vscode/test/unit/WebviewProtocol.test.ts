@@ -163,6 +163,8 @@ describe("VS3 Code webview boundary", () => {
       AuthProvidersManageScope,
     ]);
     expect(panelSettingsScopes({ enablePreviewTunnel: true }, undefined)).toBeNull();
+    expect(panelSettingsScopes({ defaultTheme: "fixture-theme" }, undefined)).toBeNull();
+    expect(panelSettingsScopes({ defaultAppearance: "light" }, undefined)).toBeNull();
     expect(panelSettingsScopes({ providerInstances: {} }, mutation)).toBeNull();
     expect(isSupportedProviderMutation(mutation)).toBe(true);
     expect(
@@ -181,6 +183,10 @@ describe("VS3 Code webview boundary", () => {
     const settings = publicSettings(
       {
         ...DEFAULT_SERVER_SETTINGS,
+        defaultTheme: "fixture-theme",
+        defaultThemeSetAt: "2026-12-08T00:00:00Z",
+        defaultAppearance: "light",
+        defaultAppearanceSetAt: "2026-12-08T00:00:00Z",
         providerInstances: {
           [mutation.instanceId]: {
             ...mutation.instance,
@@ -199,6 +205,10 @@ describe("VS3 Code webview boundary", () => {
       binaryPath: "/fixture/agy",
       apiKey: "••••••",
     });
+    expect(settings.defaultTheme).toBe(DEFAULT_SERVER_SETTINGS.defaultTheme);
+    expect(settings.defaultThemeSetAt).toBe(DEFAULT_SERVER_SETTINGS.defaultThemeSetAt);
+    expect(settings.defaultAppearance).toBe(DEFAULT_SERVER_SETTINGS.defaultAppearance);
+    expect(settings.defaultAppearanceSetAt).toBe(DEFAULT_SERVER_SETTINGS.defaultAppearanceSetAt);
     const encoded = encodeSettings(settings);
     expect(JSON.stringify(encoded)).not.toMatch(/fixture-secret|private-token/);
   });

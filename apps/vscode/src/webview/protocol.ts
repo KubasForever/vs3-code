@@ -9,6 +9,7 @@ const RpcId = Schema.Union([Schema.Finite, Schema.String.check(Schema.isMaxLengt
 
 export const PanelMessage = Schema.Union([
   Schema.Struct({ type: Schema.Literal("ready") }),
+  Schema.Struct({ type: Schema.Literal("sidebarFocus"), focused: Schema.Boolean }),
   Schema.Struct({ type: Schema.Literal("open"), id: SocketId }),
   Schema.Struct({ type: Schema.Literal("close"), id: SocketId }),
   Schema.Struct({

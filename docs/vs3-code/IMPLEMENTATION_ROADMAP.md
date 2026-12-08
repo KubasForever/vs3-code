@@ -99,4 +99,6 @@ Milestones are sequential, incremental, and designed to validate architectural a
 
 ### M6.1.3 — Native Settings Rationalization (`0.1.0-alpha.6`)
 
-- **Complete:** Centralized `VS3CODE_WEBVIEW` capability policy (`apps/web/src/vs3ExtensionCapabilities.ts`), Appearance removed with VS Code host theme exclusivity, non-theme controls relocated to Chat/Threads, Diffs consolidated into Git & pull requests, Environments/Maintenance/About consolidated into Runtime, unsupported standalone pages (`SnapShots`, `Browser`, `Devices`, `Scheduled tasks`, `Voice`, `Sharing & access`, `Keybindings`) hidden/replaced with native VS Code Keyboard Shortcuts (`contributes.keybindings`).
+- **Alpha 6:** Centralized `VS3CODE_WEBVIEW` capability policy (`apps/web/src/vs3ExtensionCapabilities.ts`), Appearance removed with VS Code host theme exclusivity, non-theme controls relocated to Chat/Threads, Diffs consolidated into Git & pull requests, Environments/Maintenance/About consolidated into Runtime, unsupported standalone pages (`SnapShots`, `Browser`, `Devices`, `Scheduled tasks`, `Voice`, `Sharing & access`, `Keybindings`) hidden/replaced with native VS Code Keyboard Shortcuts (`contributes.keybindings`).
+
+- [Settings capability matrix](SETTINGS_CAPABILITY_MATRIX.md) and [verification report](M6_1_3_SETTINGS_RATIONALIZATION_REPORT.md) record the supported paths and open certification work. Minimum-engine, remote, Linux and Windows gates remain open.

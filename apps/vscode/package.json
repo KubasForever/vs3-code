@@ -356,19 +356,19 @@
         "command": "vs3code.createThread",
         "key": "ctrl+alt+n",
         "mac": "cmd+alt+n",
-        "when": "focusedView == 'vs3code.agentSidebar' && vs3code.connected && !vs3code.restricted"
+        "when": "vs3code.agentSidebarFocused && vs3code.connected && !vs3code.restricted"
       },
       {
         "command": "vs3code.openHistory",
         "key": "ctrl+alt+h",
         "mac": "cmd+alt+h",
-        "when": "focusedView == 'vs3code.agentSidebar' && vs3code.connected && !vs3code.restricted"
+        "when": "vs3code.agentSidebarFocused && vs3code.connected && !vs3code.restricted"
       },
       {
         "command": "vs3code.searchConversations",
         "key": "ctrl+alt+f",
         "mac": "cmd+alt+f",
-        "when": "focusedView == 'vs3code.agentSidebar' && vs3code.connected && !vs3code.restricted"
+        "when": "vs3code.agentSidebarFocused && vs3code.connected && !vs3code.restricted"
       },
       {
         "command": "vs3code.focusComposer",
@@ -380,19 +380,19 @@
         "command": "vs3code.openModelPicker",
         "key": "ctrl+alt+m",
         "mac": "cmd+alt+m",
-        "when": "focusedView == 'vs3code.agentSidebar' && vs3code.connected && !vs3code.restricted"
+        "when": "vs3code.agentSidebarFocused && vs3code.connected && !vs3code.restricted"
       },
       {
         "command": "vs3code.openSettings",
         "key": "ctrl+alt+,",
         "mac": "cmd+alt+,",
-        "when": "focusedView == 'vs3code.agentSidebar' && !vs3code.restricted"
+        "when": "vs3code.agentSidebarFocused && !vs3code.restricted"
       },
       {
         "command": "vs3code.cancelActiveTurn",
         "key": "ctrl+alt+x",
         "mac": "cmd+alt+x",
-        "when": "vs3code.connected && !vs3code.restricted"
+        "when": "vs3code.agentSidebarFocused && vs3code.connected && !vs3code.restricted"
       },
       {
         "command": "vs3code.addSelectionToContext",

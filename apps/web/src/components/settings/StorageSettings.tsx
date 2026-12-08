@@ -981,7 +981,7 @@ export function StorageCleanupSections() {
           />
         </AnimatedHeight>
       </SettingsSection>
-      <CleanupSection />
+      {import.meta.env.VS3CODE_WEBVIEW ? null : <CleanupSection />}
       {databaseStorageNotice}
     </>
   );

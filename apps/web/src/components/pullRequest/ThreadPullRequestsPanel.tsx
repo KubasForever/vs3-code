@@ -491,7 +491,9 @@ function EnabledThreadPullRequestsPanel({ threadRef }: { threadRef: ScopedThread
     ),
   );
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const opensInApp = useClientSettings((settings) => settings.pullRequestLinksOpenInApp);
+  const opensInApp = useClientSettings(
+    (settings) => !import.meta.env.VS3CODE_WEBVIEW && settings.pullRequestLinksOpenInApp,
+  );
   const prefetch = usePullRequestIntentPrefetch((target) =>
     links.some(
       (link) =>

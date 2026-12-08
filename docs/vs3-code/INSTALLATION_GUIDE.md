@@ -38,6 +38,12 @@ _(Optional: add `code` to your shell `PATH` via `Cmd+Shift+P` → **Shell Comman
 
 Install `release/vs3-code-0.1.0-alpha.6-darwin-arm64.vsix` with `--force` (or via **Extensions: Install from VSIX...**) and reload the VS Code window. Existing workspace associations, threads, and local server data are preserved.
 
+## Native Settings and shortcuts
+
+VS3 Code follows the current VS Code color theme. Use **Preferences: Color Theme** in the Command Palette to change it. Open **Preferences: Open Keyboard Shortcuts** and search for `@ext:kubasforever.vs3-code` to configure the extension commands. Recreate any wanted T3 Code mappings there. The extension does not edit your VS Code keybindings or erase your previous T3 Code preferences.
+
+Use **VS3 Code: Show Server Status**, **VS3 Code: Show Diagnostics**, and **VS3 Code: Restart Server** in the Command Palette for lifecycle and troubleshooting. The Runtime page holds background and retention preferences.
+
 ## Set up Antigravity
 
 1. Open a trusted local folder and open **VS3 Code Settings** from the conversation menu. Select **Providers**, then **Add provider → Antigravity**.

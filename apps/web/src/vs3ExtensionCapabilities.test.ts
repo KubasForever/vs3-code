@@ -44,6 +44,17 @@ describe("vs3ExtensionCapabilities", () => {
       expect(resolveVs3SettingsRedirect("/settings/maintenance")).toBe("/settings/connections");
       expect(resolveVs3SettingsRedirect("/settings/about")).toBe("/settings/connections");
 
+      expect(resolveVs3SettingsRedirect("/settings/diagnostics")).toBe("/settings/connections");
+      expect(isVs3SearchItemAllowed({ id: "new-upstream-row", to: "/settings/general" })).toBe(
+        false,
+      );
+      expect(isVs3SearchItemAllowed({ id: "issue-trackers", to: "/settings/source-control" })).toBe(
+        false,
+      );
+      expect(
+        isVs3SearchItemAllowed({ id: "storage-delete-now", to: "/settings/maintenance" }),
+      ).toBe(false);
+      expect(isVs3SearchItemAllowed({ id: "send-shortcut", to: "/settings/chat" })).toBe(true);
       for (const allowed of VS3_ALLOWED_SETTINGS_PATHS) {
         expect(resolveVs3SettingsRedirect(allowed)).toBeNull();
       }

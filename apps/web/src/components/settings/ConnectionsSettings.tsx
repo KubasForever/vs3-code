@@ -60,7 +60,7 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { usePeerLinkHosts } from "~/state/peerLinks";
 import { isVs3ExtensionWebview } from "../../vs3ExtensionCapabilities";
 import { MaintenanceSettingsPanel } from "./SettingsPanels";
-import { APP_DISPLAY_NAME, APP_VERSION } from "../../branding";
+import { APP_DISPLAY_NAME } from "../../branding";
 import { LoadBalancingSettings } from "./LoadBalancingSettings";
 import { PullRequestRoutingSettings } from "./PullRequestRoutingSettings";
 import { Input } from "../ui/input";
@@ -207,7 +207,11 @@ function Vs3RuntimeSettingsPanel() {
         <SettingsRow
           {...setting("app-version")}
           description={APP_DISPLAY_NAME}
-          control={<span className="font-mono text-xs text-muted-foreground">{APP_VERSION}</span>}
+          control={
+            <span className="font-mono text-xs text-muted-foreground">
+              {import.meta.env.VS3CODE_EXTENSION_VERSION}
+            </span>
+          }
         />
       </SettingsSection>
     </SettingsPageContainer>

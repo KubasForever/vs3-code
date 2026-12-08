@@ -29,6 +29,13 @@ const server = readJson("extension/server/package.json");
 const notices = readJson("extension/webview-dist/third-party-licenses.json");
 const timestamp = new Date().toISOString();
 const checksum = await sha256(artifact);
+const checkpoint = git(
+  "rev-parse",
+  "--short=10",
+  "--verify",
+  "--end-of-options",
+  `${process.argv[3] ?? "279ccd294a"}^{commit}`,
+);
 const source = { commit: git("rev-parse", "HEAD"), tree: git("rev-parse", "HEAD^{tree}") };
 if (git("status", "--porcelain", "--untracked-files=no")) {
   throw new Error("Commit the release sources before attesting the package.");
@@ -104,7 +111,7 @@ await Promise.all([
     artifact: NodePath.basename(artifact),
     sha256: checksum,
     source,
-    checkpoint: "279ccd294a",
+    checkpoint,
     sourceDateEpoch: Number(git("log", "-1", "--format=%ct")),
     lockfileSha256: await sha256(NodePath.resolve(root, "pnpm-lock.yaml")),
     timestamp,
@@ -117,7 +124,7 @@ await Promise.all([
       "vp install --frozen-lockfile",
       "vp run --filter t3 build:bundle",
       'SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" vp run --filter vs3-code package:vsix',
-      `node apps/vscode/scripts/write-release-metadata.mjs ${NodePath.relative(root, artifact)}`,
+      `node apps/vscode/scripts/write-release-metadata.mjs ${NodePath.relative(root, artifact)} ${checkpoint}`,
     ],
   }),
 ]);

@@ -1839,7 +1839,7 @@ export function DiffsSettingsPanel({ embedded = false }: { readonly embedded?: b
             />
           }
         />
-        <PullRequestLinksOpenInAppSetting />
+        {isVs3ExtensionWebview() ? null : <PullRequestLinksOpenInAppSetting />}
       </SettingsSection>
     </Wrapper>
   );
@@ -2480,27 +2480,32 @@ export function MaintenanceSettingsPanel({
 
       <StorageCleanupSections />
 
-      <SettingsSection id="diagnostics-section" title={gt`Diagnostics`}>
-        <SettingsRow
-          {...setting("diagnostics")}
-          description={
-            isEnvironmentScope
-              ? gt`Inspect processes, resource use, and logs on this environment.`
-              : gt`Inspect processes, resource use, and logs on one environment at a time.`
-          }
-          control={
-            <Button
-              render={
-                <Link to="/settings/diagnostics" search={{ machine: environmentId ?? undefined }} />
-              }
-              size="sm"
-              variant="outline"
-            >
-              <T>View diagnostics</T>
-            </Button>
-          }
-        />
-      </SettingsSection>
+      {isVs3ExtensionWebview() ? null : (
+        <SettingsSection id="diagnostics-section" title={gt`Diagnostics`}>
+          <SettingsRow
+            {...setting("diagnostics")}
+            description={
+              isEnvironmentScope
+                ? gt`Inspect processes, resource use, and logs on this environment.`
+                : gt`Inspect processes, resource use, and logs on one environment at a time.`
+            }
+            control={
+              <Button
+                render={
+                  <Link
+                    to="/settings/diagnostics"
+                    search={{ machine: environmentId ?? undefined }}
+                  />
+                }
+                size="sm"
+                variant="outline"
+              >
+                <T>View diagnostics</T>
+              </Button>
+            }
+          />
+        </SettingsSection>
+      )}
     </Wrapper>
   );
 }

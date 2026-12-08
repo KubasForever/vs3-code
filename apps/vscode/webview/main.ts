@@ -168,6 +168,19 @@ const bootstrap = await initialized;
 const presentationMode: PresentationMode = bootstrap.presentationMode ?? "panel";
 document.documentElement.dataset.vs3Presentation = presentationMode;
 
+if (presentationMode === "sidebar") {
+  let focused = false;
+  const reportFocus = (next = document.hasFocus()) => {
+    if (focused === next) return;
+    focused = next;
+    postToHost({ type: "sidebarFocus", focused });
+  };
+  window.addEventListener("focus", () => reportFocus());
+  window.addEventListener("blur", () => reportFocus(false));
+  document.addEventListener("focusin", () => reportFocus());
+  reportFocus();
+}
+
 function syncVsCodeTheme() {
   const cls = document.body.classList;
   const isLight = cls.contains("vscode-light") || cls.contains("vscode-high-contrast-light");

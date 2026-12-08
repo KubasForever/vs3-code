@@ -32,9 +32,9 @@ describe("VS3 Code webview theme & presentation boundaries", () => {
     expect(useThemeSource).toContain("VSCODE_LIGHT_SNAPSHOT");
   });
 
-  it("defines VS Code semantic tokens on html root for sidebar and settings without leaking HC borders", () => {
+  it("defines VS Code semantic tokens on html and body for sidebar and settings without leaking HC borders", () => {
     expect(sidebarCssSource).toMatch(
-      /html:is\(\[data-vs3-presentation="sidebar"\],\s*\[data-vs3-presentation="settings"\]\)\s*\{/,
+      /html:is\(\[data-vs3-presentation="sidebar"\],\s*\[data-vs3-presentation="settings"\]\) body\s*\{\s*--background:/,
     );
     expect(sidebarCssSource).toContain(
       'html.vs3-hc:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"])',

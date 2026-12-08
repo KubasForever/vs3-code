@@ -188,9 +188,7 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
         const allowed = scopes();
         const required = PROVIDER_SETUP_RPC_METHODS.some((tag) => tag === rpc._tag)
           ? [AuthProvidersManageScope]
-          : rpc._tag === WS.serverUpsertKeybinding
-            ? [AuthSettingsWriteScope]
-            : clientRpcRequiredScopes(rpc._tag, payload);
+          : clientRpcRequiredScopes(rpc._tag, payload);
         return required.every((scope) => allowed.includes(scope)) ? effect : denied();
       } catch {
         return denied();
@@ -388,7 +386,6 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       );
       return publicSettings(updated, policy.permitsProject, canManageProviders());
     }),
-    [WS.serverUpsertKeybinding]: (input) => hostEffect(client[WS.serverUpsertKeybinding](input)),
     [WS.providerAuthSubscribe]: (query) =>
       Stream.unwrap(
         verifyAntigravity(query.instanceId).pipe(

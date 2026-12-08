@@ -61,7 +61,6 @@ export const PROVIDER_SETUP_RPC_METHODS = [
 export const SETTINGS_RPC_METHODS = [
   ...PANEL_RPC_METHODS,
   WS.serverUpdateSettings,
-  WS.serverUpsertKeybinding,
   ...PROVIDER_SETUP_RPC_METHODS,
 ] as const;
 

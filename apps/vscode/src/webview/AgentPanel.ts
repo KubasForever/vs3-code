@@ -426,6 +426,11 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
     let disposed = false;
     let route = options.initialRoute;
     let initializedEnvironment: EnvironmentId | undefined;
+    const setSidebarFocus = (focused: boolean) => {
+      if (presentationMode === "sidebar") {
+        void vscode.commands.executeCommand("setContext", "vs3code.agentSidebarFocused", focused);
+      }
+    };
     const post = webview.postMessage.bind(webview);
     const send = (message: object) => {
       if (!disposed) void post(message);
@@ -495,7 +500,10 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
     const titleSubscription = store.onDidChange((domains) => {
       if (domains.has("threads")) updateSelection();
     });
-    const viewSubscription = options.registerVisibilityListener(() => updateSelection(true));
+    const viewSubscription = options.registerVisibilityListener(() => {
+      if (!options.isActive()) setSidebarFocus(false);
+      updateSelection(true);
+    });
     const subscription = runtime.onDidChangeState((state) => {
       if (state === "ready" && !initializedEnvironment) {
         void sendInitialize();
@@ -509,7 +517,17 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
       if (Option.isNone(decoded) || disposed || !trust.isTrusted) return;
       const message = decoded.value;
       switch (message.type) {
+        case "sidebarFocus": {
+          setSidebarFocus(
+            message.focused &&
+              options.isActive() &&
+              initializedEnvironment !== undefined &&
+              initializedEnvironment === runtime.activeEnvironmentId,
+          );
+          return;
+        }
         case "ready": {
+          setSidebarFocus(false);
           await sendInitialize();
           return;
         }
@@ -696,6 +714,7 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
       }
     });
     const stop = options.registerDisposeListener(() => {
+      setSidebarFocus(false);
       disposed = true;
       closeAll();
       subscription.dispose();

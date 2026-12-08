@@ -9,15 +9,18 @@ html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) #
   overflow: hidden;
 }
 
-html[data-vs3-presentation="sidebar"] {
+html[data-vs3-presentation="sidebar"],
+html[data-vs3-presentation="sidebar"] body {
   --vs3-canvas: var(--vscode-sideBar-background, var(--color-zinc-25));
 }
 
-html[data-vs3-presentation="settings"] {
+html[data-vs3-presentation="settings"],
+html[data-vs3-presentation="settings"] body {
   --vs3-canvas: var(--vscode-editor-background, var(--color-zinc-25));
 }
 
-html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) {
+html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]),
+html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) body {
   --background: var(--vs3-canvas);
   --app-chrome-background: var(--vs3-canvas);
   --toolbar-background: var(--vs3-canvas);
@@ -43,7 +46,8 @@ html:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) {
   --chat-composer-glass-surface: var(--input);
 }
 
-html.vs3-hc:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) {
+html.vs3-hc:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]),
+html.vs3-hc:is([data-vs3-presentation="sidebar"], [data-vs3-presentation="settings"]) body {
   --border: var(--vscode-contrastBorder, currentColor);
   --sidebar-border: var(--border);
   --input: var(--vscode-input-border, var(--vscode-contrastBorder, currentColor));
