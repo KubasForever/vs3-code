@@ -24,6 +24,8 @@ import {
   ProviderInstanceId,
   ThreadId,
   WS_METHODS,
+  isProviderAvailable,
+  resolveProjectProviderInstanceEnabled,
   type EnvironmentId,
   type OrchestrationV2ShellStreamItem,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
@@ -36,6 +38,7 @@ import {
   type TerminalSessionSnapshot,
   type VcsRefreshStatusResponse,
 } from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -360,22 +363,56 @@ export class VsCodeClientRuntime {
     this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
     const threadId = ThreadId.make(`vs3-thread-${NodeCrypto.randomUUID().slice(0, 8)}`);
     await this.#withActiveSession((client) =>
-      client["orchestration.dispatchCommand"]({
-        type: "thread.create",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make(`cmd-thread-${NodeCrypto.randomUUID().slice(0, 8)}`),
-        threadId,
-        projectId: params.projectId,
-        title: params.title,
-        modelSelection: {
-          instanceId: params.instanceId ?? ProviderInstanceId.make("devReplay"),
-          model: params.model ?? "multi-turn",
-        },
-        runtimeMode: "approval-required",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
+      Effect.gen(function* () {
+        const { providers, settings } = yield* client[WS_METHODS.serverGetConfig]({});
+        const effective = resolveProjectSettings(settings, params.projectId).settings;
+        const preferred = effective.defaultModelSelection;
+        const selectable = providers.filter(
+          (provider) =>
+            provider.status !== "disabled" &&
+            isProviderAvailable(provider) &&
+            resolveProjectProviderInstanceEnabled(
+              settings,
+              params.projectId,
+              provider.instanceId,
+            ) &&
+            provider.models.length > 0,
+        );
+        const requestedInstance = params.instanceId ?? preferred?.instanceId;
+        const provider =
+          selectable.find((entry) => entry.instanceId === requestedInstance) ??
+          (params.instanceId === undefined ? selectable[0] : undefined);
+        const requestedModel =
+          params.model ??
+          (preferred?.instanceId === provider?.instanceId ? preferred?.model : undefined);
+        const model =
+          provider?.models.find((entry) => entry.slug === requestedModel) ??
+          (params.model === undefined
+            ? (provider?.models.find((entry) => entry.isDefault) ?? provider?.models[0])
+            : undefined);
+        if (!provider || !model) {
+          return yield* Effect.fail(
+            new Error("Enable a provider with an available model in VS3 Code Settings."),
+          );
+        }
+        const modelSelection =
+          preferred?.instanceId === provider.instanceId && preferred.model === model.slug
+            ? preferred
+            : { instanceId: provider.instanceId, model: model.slug };
+        yield* client["orchestration.dispatchCommand"]({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`cmd-thread-${NodeCrypto.randomUUID().slice(0, 8)}`),
+          threadId,
+          projectId: params.projectId,
+          title: params.title,
+          modelSelection,
+          runtimeMode: effective.defaultRuntimeMode,
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
       }),
     );
     return threadId;

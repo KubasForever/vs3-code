@@ -13,16 +13,14 @@ const { chromium } = NodeModule.createRequire(
 
 const extensionDir = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
 const repoRoot = NodePath.resolve(extensionDir, "../..");
-const alpha6VsixPath = NodePath.resolve(
-  repoRoot,
-  "release",
-  "vs3-code-0.1.0-alpha.6-darwin-arm64.vsix",
-);
-const alpha5VsixPath = NodePath.resolve(
-  repoRoot,
-  "release",
-  "vs3-code-0.1.0-alpha.5-darwin-arm64.vsix",
-);
+const candidateVersion = process.env.VS3CODE_E2E_VERSION ?? "0.1.0-alpha.7";
+const baselineVersion = process.env.VS3CODE_E2E_PREVIOUS_VERSION ?? "0.1.0-alpha.6";
+const releaseVsix = (version) =>
+  NodePath.resolve(repoRoot, "release", `vs3-code-${version}-darwin-arm64.vsix`);
+const candidateVsix = releaseVsix(candidateVersion);
+const baselineVsix = releaseVsix(baselineVersion);
+const candidateTag = candidateVersion.replace(/^.*alpha\./, "alpha");
+const baselineTag = baselineVersion.replace(/^.*alpha\./, "alpha");
 const executable =
   process.env.VS3CODE_VSCODE_EXECUTABLE ||
   "/Applications/Visual Studio Code.app/Contents/MacOS/Code";
@@ -32,10 +30,10 @@ const cliExecutable =
 const evidenceDir = NodePath.resolve(
   process.env.VS3CODE_M613_EVIDENCE_DIR ||
     process.env.VS3CODE_M612_EVIDENCE_DIR ||
-    NodePath.join(repoRoot, "release", "evidence", "m613"),
+    NodePath.join(repoRoot, "release", "evidence", "m62"),
 );
 
-NodeAssert.ok(NodeFS.existsSync(alpha6VsixPath), `Missing Alpha 6 VSIX at ${alpha6VsixPath}`);
+NodeAssert.ok(NodeFS.existsSync(candidateVsix), `Missing candidate VSIX at ${candidateVsix}`);
 await NodeFSP.mkdir(evidenceDir, { recursive: true });
 
 const tempRoot = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "vs3-m613-visual-"));
@@ -412,7 +410,7 @@ await NodeFSP.writeFile(
 );
 
 try {
-  installVsix(alpha6VsixPath);
+  installVsix(candidateVsix);
   const themesToTest = [
     { id: "dark-modern", name: "Default Dark Modern", expectDark: true, expectHc: false },
     { id: "dark-plus", name: "Default Dark+", expectDark: true, expectHc: false },
@@ -468,7 +466,7 @@ try {
         );
       }
       await session.page.screenshot({
-        path: NodePath.join(evidenceDir, `alpha6-theme-${theme.id}.png`),
+        path: NodePath.join(evidenceDir, `${candidateTag}-theme-${theme.id}.png`),
       });
 
       // On Dark Modern, test stale light localStorage + reload regression guard AND all required pages + responsive widths!
@@ -525,7 +523,7 @@ try {
           `Stale reload provider contrast ${staleCheck.providerContrast} < 4.5`,
         );
         await session.page.screenshot({
-          path: NodePath.join(evidenceDir, "alpha6-stale-storage-reloaded.png"),
+          path: NodePath.join(evidenceDir, `${candidateTag}-stale-storage-reloaded.png`),
         });
 
         // Verify rationalized 8-category Settings IA and absence of removed standalone pages
@@ -559,7 +557,7 @@ try {
         await searchInput.fill("Composer context");
         await settingsNav.getByText("Composer context", { exact: true }).waitFor();
         await session.page.screenshot({
-          path: NodePath.join(evidenceDir, "alpha6-settings-search.png"),
+          path: NodePath.join(evidenceDir, `${candidateTag}-settings-search.png`),
         });
         await settingsNav.getByText("Composer context", { exact: true }).click();
         await reloadedSettings
@@ -594,11 +592,11 @@ try {
           NodeAssert.ok(navText.includes(navItem.label));
           await reloadedSettings.getByText(navItem.label, { exact: true }).first().click();
           if (navItem.slug === "runtime") {
-            await reloadedSettings.getByText("0.1.0-alpha.6", { exact: true }).waitFor();
+            await reloadedSettings.getByText(candidateVersion, { exact: true }).waitFor();
           }
           await session.page.waitForTimeout(350);
           await session.page.screenshot({
-            path: NodePath.join(evidenceDir, `alpha6-page-${navItem.slug}.png`),
+            path: NodePath.join(evidenceDir, `${candidateTag}-page-${navItem.slug}.png`),
           });
           results.pages.push(navItem.slug);
         }
@@ -614,7 +612,7 @@ try {
             .first()
             .waitFor({ timeout: 5_000 });
           await session.page.screenshot({
-            path: NodePath.join(evidenceDir, "alpha6-native-keybindings.png"),
+            path: NodePath.join(evidenceDir, `${candidateTag}-native-keybindings.png`),
           });
           results.nativeKeybindingRegistered = true;
           console.log("[m613-visual] VS Code lists the extension and user-defined shortcut");
@@ -666,7 +664,7 @@ try {
         await reloadedSettings.locator("html.light:not(.dark)").waitFor();
         await sidebarFrame.locator("html.light:not(.dark)").waitFor();
         await session.page.screenshot({
-          path: NodePath.join(evidenceDir, "alpha6-live-light.png"),
+          path: NodePath.join(evidenceDir, `${candidateTag}-live-light.png`),
         });
         await writeThemeSettings("Default Dark Modern");
         await reloadedSettings.locator("html.dark").waitFor();
@@ -682,12 +680,12 @@ try {
           .waitFor({ timeout: 10_000 });
         await session.page.waitForTimeout(250);
         await session.page.screenshot({
-          path: NodePath.join(evidenceDir, "alpha6-page-codex-config.png"),
+          path: NodePath.join(evidenceDir, `${candidateTag}-page-codex-config.png`),
         });
         await reloadedSettings.getByRole("button", { name: "Select Antigravity" }).first().click();
         await session.page.waitForTimeout(300);
         await session.page.screenshot({
-          path: NodePath.join(evidenceDir, "alpha6-page-antigravity-config.png"),
+          path: NodePath.join(evidenceDir, `${candidateTag}-page-antigravity-config.png`),
         });
         results.pages.push("codex-config", "antigravity-config");
 
@@ -713,7 +711,7 @@ try {
           );
           if (targetWidth === 600) {
             await session.page.screenshot({
-              path: NodePath.join(evidenceDir, "alpha6-narrow-settings.png"),
+              path: NodePath.join(evidenceDir, `${candidateTag}-narrow-settings.png`),
             });
           }
           NodeAssert.ok(
@@ -725,7 +723,7 @@ try {
     } catch (error) {
       await session.page
         .screenshot({
-          path: NodePath.join(evidenceDir, `alpha6-theme-${theme.id}-failure.png`),
+          path: NodePath.join(evidenceDir, `${candidateTag}-theme-${theme.id}-failure.png`),
         })
         .catch(() => undefined);
       console.error(
@@ -741,9 +739,9 @@ try {
     }
   }
 
-  // 2. Capture Alpha 5 vs Alpha 6 baseline screenshot on Dark Modern
-  if (NodeFS.existsSync(alpha5VsixPath)) {
-    installVsix(alpha5VsixPath);
+  // 2. Capture the baseline against the candidate baseline screenshot on Dark Modern
+  if (NodeFS.existsSync(baselineVsix)) {
+    installVsix(baselineVsix);
     await writeThemeSettings("Default Dark Modern");
     const baseline = await launchVsCode();
     try {
@@ -755,14 +753,14 @@ try {
         .waitFor({ timeout: 15_000 });
       await baseline.page.waitForTimeout(300);
       await baseline.page.screenshot({
-        path: NodePath.join(evidenceDir, "alpha5-baseline-dark-modern.png"),
+        path: NodePath.join(evidenceDir, `${baselineTag}-baseline-dark-modern.png`),
       });
-      results.themes["alpha5-dark-modern"] = await inspectSettingsStyles(settingsFrame);
+      results.themes[`${baselineTag}-dark-modern`] = await inspectSettingsStyles(settingsFrame);
     } finally {
       await closeVsCode(baseline);
     }
     // Restore the candidate in the isolated extensions directory
-    installVsix(alpha6VsixPath);
+    installVsix(candidateVsix);
   }
 
   await NodeFSP.writeFile(

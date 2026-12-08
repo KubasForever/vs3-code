@@ -40,16 +40,24 @@ export const PANEL_RPC_METHODS = [
   WS.vcsRefreshStatus,
   WS.vcsListRefs,
   WS.subscribeWorktreeSetup,
+  WS.projectsSearchEntries,
   ORCH.subscribeShell,
   ORCH.subscribeThread,
   ORCH.getThreadProjection,
   ORCH.getTurnItem,
+  ORCH.searchThread,
+  ORCH.searchThreadStream,
+  ORCH.searchThreads,
   ORCH.subscribeCommandOutput,
   ORCH.launchThread,
   ORCH.dispatchCommand,
 ] as const;
 
-export const PANEL_SCOPES = ["orchestration:read", "orchestration:operate"] as const;
+export const PANEL_SCOPES = [
+  "orchestration:read",
+  "orchestration:operate",
+  "filesystem:read",
+] as const;
 
 export const PROVIDER_SETUP_RPC_METHODS = [
   WS.providerAuthSubscribe,
@@ -310,6 +318,14 @@ export function isConversationCommand(command: OrchestrationV2Command): boolean 
     case "thread.unarchive":
     case "thread.pin":
     case "thread.unpin":
+    case "thread.pin.reorder":
+    case "thread.active.reorder":
+    case "thread.settle":
+    case "thread.unsettle":
+    case "thread.snooze":
+    case "thread.unsnooze":
+    case "thread.auto-settle.set":
+    case "subagent.stop":
     case "thread.runtime-mode.set":
     case "thread.interaction-mode.set":
     case "thread.model-selection.set":

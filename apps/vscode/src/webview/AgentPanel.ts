@@ -555,6 +555,7 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
                     ...(pinned ? { threadId: pinned.threadId } : {}),
                     allowSettingsWrite,
                     trust,
+                    associatedProjectIds: () => workspace.getAssociatedProjectIds(environmentId),
                     permitsProject: (projectId) =>
                       workspace.getAssociatedProjectIds(environmentId).has(projectId),
                     permitsWorkspacePath: (path) => {

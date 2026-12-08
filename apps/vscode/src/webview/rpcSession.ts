@@ -16,6 +16,7 @@ import {
   type ThreadId,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
+import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
@@ -114,6 +115,7 @@ interface PanelPolicy {
   readonly threadId?: ThreadId;
   readonly allowSettingsWrite?: boolean;
   readonly permitsProject: (id: ProjectId) => boolean;
+  readonly associatedProjectIds: () => ReadonlySet<ProjectId>;
   readonly permitsWorkspacePath: (path: string) => boolean;
   readonly trust: TrustGuard;
 }
@@ -260,6 +262,17 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       Stream.fromEffect(verifyThread(input.threadId)).pipe(
         Stream.flatMap(() => hostStream(client[WS.subscribeWorktreeSetup](input))),
       ),
+    [WS.projectsSearchEntries]: (query) =>
+      policy.threadId === undefined && policy.permitsWorkspacePath(query.cwd)
+        ? hostEffect(client[WS.projectsSearchEntries](query)).pipe(
+            Effect.map(({ entries, truncated }) => ({
+              entries: entries.filter((entry) =>
+                policy.permitsWorkspacePath(NodePath.resolve(query.cwd, entry.path)),
+              ),
+              truncated,
+            })),
+          )
+        : denied(),
     [WS.serverRefreshProviders]: ({
       instanceId,
       cwd,
@@ -307,6 +320,32 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       verifyThread(query.threadId).pipe(
         Effect.andThen(hostEffect(client[ORCH.getTurnItem](query))),
       ),
+    [ORCH.searchThread]: (query) =>
+      verifyThread(query.threadId).pipe(
+        Effect.andThen(hostEffect(client[ORCH.searchThread](query))),
+      ),
+    [ORCH.searchThreadStream]: (query) =>
+      Stream.unwrap(
+        verifyThread(query.threadId).pipe(
+          Effect.as(hostStream(client[ORCH.searchThreadStream](query))),
+        ),
+      ),
+    [ORCH.searchThreads]: (query) => {
+      if (policy.threadId !== undefined) return denied();
+      const projectIds = [...(query.projectIds ?? policy.associatedProjectIds())].filter(
+        policy.permitsProject,
+      );
+      if (projectIds.length === 0) return Effect.succeed({ matches: [] });
+      return hostEffect(client[ORCH.searchThreads]({ ...query, projectIds })).pipe(
+        Effect.map(({ matches, threads, snapshotSequence }) => ({
+          matches: matches.filter((match) => policy.permitsProject(match.projectId)),
+          ...(threads === undefined
+            ? {}
+            : { threads: threads.filter((thread) => policy.permitsProject(thread.projectId)) }),
+          ...(snapshotSequence === undefined ? {} : { snapshotSequence }),
+        })),
+      );
+    },
     [ORCH.subscribeCommandOutput]: (query) =>
       Stream.unwrap(
         verifyThread(query.threadId).pipe(

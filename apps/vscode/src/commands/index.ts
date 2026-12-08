@@ -300,10 +300,8 @@ export function registerVs3Commands(deps: CommandDependencies): vscode.Disposabl
           deps.trustGuard.assertCanRunWorkspaceWrite("createThread");
           const envId = requireReadyEnvironment();
           const projectId =
-            input?.projectId ??
-            deps.workspaceSync.getPrimaryAssociation(envId)?.projectId ??
-            deps.viewStore.getProjects(envId)[0]?.id;
-          if (!projectId) {
+            input?.projectId ?? deps.workspaceSync.getPrimaryAssociation(envId)?.projectId;
+          if (!projectId || !deps.workspaceSync.getAssociatedProjectIds(envId).has(projectId)) {
             throw new Error(
               "No associated project found. Run 'VS3 Code: Register Current Workspace as Project' first.",
             );

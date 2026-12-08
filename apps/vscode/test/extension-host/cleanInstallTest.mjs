@@ -676,7 +676,7 @@ try {
       .waitFor({ timeout: 35_000 });
     await sidebar.locator('[data-chat-provider-model-picker="true"]').first().click();
     await sidebar.getByRole("combobox").last().waitFor();
-    await screenshot(before.page, "alpha5-upgrade-model-picker");
+    await screenshot(before.page, "baseline-upgrade-model-picker");
     await before.page.keyboard.press("Escape");
     await runCommandPalette(before.page, "VS3 Code: Open Settings");
     const previousSettings = before.page
@@ -901,14 +901,30 @@ try {
     const historySearch = sidebarFrame.getByRole("combobox", { name: "Search threads" });
     await historySearch.waitFor();
     await screenshot(session1.page, "04-history-drawer");
-    await historySearch.fill(testConversation);
-    await sidebarFrame.getByText(testConversation, { exact: true }).last().click();
+    await historySearch.fill("first fixture turn complete");
+    const matchingThread = sidebarFrame
+      .getByRole("option", { name: new RegExp(testConversation, "i") })
+      .filter({ hasText: /first fixture turn complete/i });
+    await matchingThread.click();
+    await historySearch.waitFor({ state: "hidden" });
     await sidebarFrame
       .getByText(/first fixture turn complete/i)
-      .last()
+      .filter({ visible: true })
+      .first()
       .waitFor();
-    await screenshot(session1.page, "alpha6-settings-and-active-chat");
-    console.log("[vs3-install] History search reopened the conversation created before upgrade");
+    await screenshot(session1.page, "settings-and-active-chat");
+    console.log(
+      "[vs3-install] Message search in history reopened the conversation created before upgrade",
+    );
+    await sidebarFrame.locator('[data-vs3-action="search"]').click();
+    const finder = sidebarFrame.locator("[data-thread-find-bar]");
+    await finder
+      .getByRole("searchbox", { name: "Find in thread" })
+      .fill("first fixture turn complete");
+    await finder.getByText(/^1\s*\/\s*1$/).waitFor();
+    await screenshot(session1.page, "find-in-conversation");
+    await finder.getByRole("button", { name: /close/i }).click();
+    console.log("[vs3-install] In-thread search found the replay response");
 
     // Click + New conversation in right sidebar and verify restored draft BranchToolbar controls.
     await sidebarFrame.locator('[data-vs3-action="new-conversation"]').click();

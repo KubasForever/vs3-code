@@ -6,6 +6,8 @@ import {
   type AuthSessionState,
   CommandId,
   MessageId,
+  NodeId,
+  type OrchestrationV2Command,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -90,6 +92,18 @@ describe("VS3 Code webview boundary", () => {
     ).toBe(false);
     expect(isConversationCommand({ type: "thread.pin", ...ids })).toBe(true);
     expect(isConversationCommand({ type: "thread.unpin", ...ids })).toBe(true);
+    const supported: readonly OrchestrationV2Command[] = [
+      { type: "thread.snooze", ...ids, snoozedUntil: "2026-12-09T12:00:00Z" },
+      { type: "thread.unsnooze", ...ids, reason: "user" },
+      { type: "thread.settle", ...ids },
+      { type: "thread.unsettle", ...ids, reason: "user" },
+      { type: "thread.auto-settle.set", ...ids, enabled: false },
+      { type: "thread.pin.reorder", ...ids, orderKey: "a0" },
+      { type: "thread.active.reorder", ...ids, orderKey: "a0" },
+      { type: "subagent.stop", ...ids, runId: RunId.make("run"), subagentId: NodeId.make("sub") },
+    ];
+    expect(supported.every(isConversationCommand)).toBe(true);
+    expect(isConversationCommand({ type: "thread.delete", ...ids })).toBe(false);
     expect(
       isConversationCommand({
         type: "thread.fork",
@@ -112,6 +126,11 @@ describe("VS3 Code webview boundary", () => {
     expect(PANEL_RPC_METHODS).toContain("vcs.refreshStatus");
     expect(PANEL_RPC_METHODS).toContain("subscribeVcsStatus");
     expect(PANEL_RPC_METHODS).toContain("subscribeWorktreeSetup");
+    expect(PANEL_RPC_METHODS).toContain("orchestration.searchThreads");
+    expect(PANEL_RPC_METHODS).toContain("orchestration.searchThread");
+    expect(PANEL_RPC_METHODS).toContain("orchestration.searchThreadStream");
+    expect(PANEL_RPC_METHODS).toContain("projects.searchEntries");
+    expect(PANEL_RPC_METHODS).not.toContain("projects.searchContents");
     expect(PANEL_RPC_METHODS).not.toContain("vcs.switchRef");
     expect(PANEL_RPC_METHODS).not.toContain("vcs.createRef");
     expect(PANEL_RPC_METHODS).not.toContain("vcs.createWorktree");
