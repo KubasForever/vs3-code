@@ -1,5 +1,11 @@
 # M6.2 relevant feature parity
 
+## Verdict
+
+**`M6_2_PARTIALLY_READY`**
+
+The relevant scope is inventoried and measurable, the assigned Phase A defects are closed, and most relevant rows run on the upstream contracts. Partially supported and implemented-not-verified rows remain in the denominator, so M7 stays gated.
+
 ## Scope and implementation
 
 The local macOS ARM64 extension retains the Alpha 6 layout, eight Settings categories, upstream components, and managed-server boundary. The scope includes conversations, providers, project settings, permissions, native IDE flows, Git, worktrees, checkpoints, and managed terminals. The [feature matrix](FEATURE_PARITY_MATRIX.md) classifies native replacements, product exclusions, security restrictions, and deferred platforms separately. A verified row requires an operation with supporting evidence. The denominator includes partial, missing, unverified, and security-blocked rows within that scope.
@@ -43,6 +49,8 @@ The owner previously verified live Codex and Antigravity authentication, model v
 
 ## Release decision
 
-Alpha 7 is a local private-alpha checkpoint. The remaining installed scenarios and feature-specific verification prevent a full parity verdict. Keep M7 gated. Cross-platform certification, remote environments, and the intentional exclusions in the matrix remain open or deferred.
+Alpha 7 is a local private-alpha checkpoint at `release/vs3-code-0.1.0-alpha.7-darwin-arm64.vsix` (SHA-256 `629e72566357547e863475fa1cf96fdbd9d3f2cb53de20f68a02065054c829dc`, built from source `325f2b72e8`). Nothing was pushed and no release was published.
+
+**Verdict: `M6_2_PARTIALLY_READY`.** The remaining installed scenarios and feature-specific verification prevent a full parity verdict. Keep M7 gated. Cross-platform certification, remote environments, and the intentional exclusions in the matrix remain open or deferred.
 
 See the [test evidence](M6_2_TEST_EVIDENCE.md) and [installation guide](INSTALLATION_GUIDE.md).

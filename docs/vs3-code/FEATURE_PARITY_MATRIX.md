@@ -20,6 +20,8 @@ The matrix inventories **82** feature rows, of which **70** are in the approved 
 | `BLOCKED_SECURITY`         |     3 |
 | `NOT_APPLICABLE`           |     1 |
 
+The partial, implemented-not-verified and security-blocked rows keep the milestone verdict at **`M6_2_PARTIALLY_READY`**. See the [parity report](M6_2_FEATURE_PARITY_REPORT.md#verdict).
+
 ## Feature inventory
 
 | Area         | Capability                                           | Source / entry point                                                | Status                   | Extension behavior and evidence                                                                                         |
