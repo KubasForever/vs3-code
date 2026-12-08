@@ -123,9 +123,10 @@ Both failures reported in Alpha 3 were reproduced locally on the fork and invest
 ## 7. Alpha 4 Artifact & Provenance
 
 - **Artifact:** `release/vs3-code-0.1.0-alpha.4-darwin-arm64.vsix`
-- **SHA-256:** `<PENDING_BUILD>`
-- **Size:** `<PENDING_BUILD>`
-- **Source Commit:** `<PENDING_COMMIT>`
+- **SHA-256:** `0e87655522682a5c02076477a181211808360e7170bad6558d218a1592050fc5`
+- **Size:** `107.95 MB` (`4,261` files)
+- **Source Commit:** `ed6c302573`
+- **Metadata & SBOM:** `release/vs3-code-0.1.0-alpha.4-darwin-arm64.vsix.manifest.json`, `release/vs3-code-0.1.0-alpha.4-darwin-arm64.vsix.sha256`
 
 ---
 
