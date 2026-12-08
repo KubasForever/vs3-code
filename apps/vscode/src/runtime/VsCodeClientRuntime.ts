@@ -382,23 +382,21 @@ export class VsCodeClientRuntime {
         const provider =
           selectable.find((entry) => entry.instanceId === requestedInstance) ??
           (params.instanceId === undefined ? selectable[0] : undefined);
-        const requestedModel =
-          params.model ??
-          (preferred?.instanceId === provider?.instanceId ? preferred?.model : undefined);
         const model =
-          provider?.models.find((entry) => entry.slug === requestedModel) ??
-          (params.model === undefined
-            ? (provider?.models.find((entry) => entry.isDefault) ?? provider?.models[0])
-            : undefined);
-        if (!provider || !model) {
+          params.model === undefined
+            ? (provider?.models.find((entry) => entry.isDefault) ?? provider?.models[0])?.slug
+            : provider?.models.find((entry) => entry.slug === params.model)?.slug;
+        const modelSelection =
+          params.model === undefined && preferred?.instanceId === provider?.instanceId
+            ? preferred
+            : provider && model
+              ? { instanceId: provider.instanceId, model }
+              : null;
+        if (!modelSelection) {
           return yield* Effect.fail(
             new Error("Enable a provider with an available model in VS3 Code Settings."),
           );
         }
-        const modelSelection =
-          preferred?.instanceId === provider.instanceId && preferred.model === model.slug
-            ? preferred
-            : { instanceId: provider.instanceId, model: model.slug };
         yield* client["orchestration.dispatchCommand"]({
           type: "thread.create",
           createdBy: "user",

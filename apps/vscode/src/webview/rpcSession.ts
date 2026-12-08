@@ -16,7 +16,6 @@ import {
   type ThreadId,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
-import * as NodePath from "node:path";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Result from "effect/Result";
@@ -29,6 +28,7 @@ import { Rpc, RpcClientError, RpcGroup, RpcServer } from "effect/rpc";
 import type * as RpcMessage from "effect/rpc/RpcMessage";
 import { json } from "effect/rpc/RpcSerialization";
 
+import { resolveAuthorizedWorkspacePath } from "../ide/WorkspacePathGuard.ts";
 import type { VsCodeClientRuntime } from "../runtime/VsCodeClientRuntime.ts";
 import type { TrustGuard } from "../security/TrustGuard.ts";
 import {
@@ -266,8 +266,8 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       policy.threadId === undefined && policy.permitsWorkspacePath(query.cwd)
         ? hostEffect(client[WS.projectsSearchEntries](query)).pipe(
             Effect.map(({ entries, truncated }) => ({
-              entries: entries.filter((entry) =>
-                policy.permitsWorkspacePath(NodePath.resolve(query.cwd, entry.path)),
+              entries: entries.filter(
+                (entry) => resolveAuthorizedWorkspacePath(entry.path, [query.cwd])?.exists === true,
               ),
               truncated,
             })),

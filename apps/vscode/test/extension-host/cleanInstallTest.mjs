@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 
 const { chromium } = NodeModule.createRequire(
@@ -595,6 +596,53 @@ async function verifyProjectSettings() {
       console.log(`[vs3-install] Draft for ${name} used ${permission}`);
     }
     await screenshot(session.page, "a-project-default-in-composer");
+
+    await runCommandPalette(session.page, "VS3 Code: Create Thread");
+    const titleInput = session.page.locator(
+      '.quick-input-widget input.input[placeholder="e.g., Investigate build failure"]',
+    );
+    await titleInput.fill("Native project-default thread");
+    await titleInput.press("Enter");
+    await sidebar.locator('[data-vs3-action="history"]').click();
+    const nativeThreadSearch = sidebar.getByRole("combobox", { name: "Search threads" });
+    await nativeThreadSearch.fill("Native project-default thread");
+    await sidebar.getByRole("option", { name: /Native project-default thread/ }).click();
+    const database = new NodeSqlite.DatabaseSync(
+      NodePath.join(stateDir, "userdata", "statev2.sqlite"),
+      {
+        readOnly: true,
+      },
+    );
+    try {
+      const row = database
+        .prepare(
+          "SELECT project_id, runtime_mode, default_provider, payload_json FROM orchestration_v2_projection_threads WHERE title = ?",
+        )
+        .get("Native project-default thread");
+      NodeAssert.equal(row?.project_id, projectId);
+      NodeAssert.equal(row?.runtime_mode, "auto-accept-edits");
+      NodeAssert.equal(row?.default_provider, "replayFixture");
+      NodeAssert.equal(JSON.parse(row.payload_json).modelSelection.model, "multi-turn");
+    } finally {
+      database.close();
+    }
+    await screenshot(session.page, "native-thread-project-defaults");
+    console.log(
+      "[vs3-install] Native Create Thread used the configured Replay model and project permission default",
+    );
+
+    const composer = composerIn(sidebar);
+    await composer.click();
+    await session.page.keyboard.insertText("@hello");
+    await sidebar
+      .locator("[data-composer-item-id]")
+      .filter({ hasText: /hello\.ts/ })
+      .first()
+      .waitFor();
+    await screenshot(session.page, "workspace-file-mention");
+    console.log(
+      "[vs3-install] Composer file suggestions found an entry from the associated workspace",
+    );
   } finally {
     await closeVsCode(session);
   }
@@ -921,7 +969,10 @@ try {
     await finder
       .getByRole("searchbox", { name: "Find in thread" })
       .fill("first fixture turn complete");
-    await finder.getByText(/^1\s*\/\s*1$/).waitFor();
+    await finder
+      .locator('span[aria-live="polite"]')
+      .filter({ hasText: /^1\s*\/\s*1$/ })
+      .waitFor();
     await screenshot(session1.page, "find-in-conversation");
     await finder.getByRole("button", { name: /close/i }).click();
     console.log("[vs3-install] In-thread search found the replay response");
@@ -1010,6 +1061,16 @@ try {
         .filter({ hasText: /file\(s\)/ })
         .first();
       await checkpointRow.waitFor({ timeout: 20_000 });
+      await checkpointRow.hover();
+      await checkpointRow.locator('[aria-label*="Compare Checkpoint Changes"]').first().click();
+      await session1.page
+        .locator(".monaco-diff-editor")
+        .filter({ visible: true })
+        .first()
+        .waitFor();
+      await screenshot(session1.page, "native-diff-and-sidebar");
+      console.log("[vs3-install] Checkpoint comparison opened the native diff editor next to chat");
+
       const triggerRestoreCheckpoint = async () => {
         await checkpointRow.hover();
         await checkpointRow.locator('[aria-label*="Restore Checkpoint"]').first().click();
