@@ -114,6 +114,7 @@ export interface WorkflowStep {
   readonly worktreePath?: string | undefined;
   readonly checkpointRef?: string | undefined;
   readonly outputSummary?: string | undefined;
+  readonly toolSummaries?: ReadonlyArray<string> | undefined;
   readonly changedFiles?: ReadonlyArray<string> | undefined;
   readonly diffRef?: string | undefined;
   readonly exitCode?: number | undefined;
@@ -129,6 +130,8 @@ export interface WorkflowPlan {
   readonly workspaceRoot: string;
   readonly environmentId: string;
   readonly projectId?: string | undefined;
+  readonly threadId?: string | undefined;
+  readonly legacyUnscoped?: boolean | undefined;
   readonly originalTask: string;
   readonly complexity: TaskComplexity;
   readonly policy: RoutingPolicy;

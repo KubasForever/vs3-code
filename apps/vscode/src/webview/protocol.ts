@@ -80,8 +80,14 @@ export const PanelMessage = Schema.Union([
     ),
   }),
   Schema.Struct({
+    type: Schema.Literal("orchestrationSetActiveThread"),
+    threadId: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
+  }),
+  Schema.Struct({
     type: Schema.Literal("orchestrationCreatePlan"),
     task: Schema.String.check(Schema.isMaxLength(16 * 1024)),
+    threadId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
+    projectId: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
     policy: Schema.optionalKey(
       Schema.Literals(["quality_first", "balanced", "quota_saver", "manual"]),
     ),

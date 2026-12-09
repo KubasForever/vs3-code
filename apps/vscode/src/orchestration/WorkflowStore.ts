@@ -8,7 +8,7 @@ import {
 } from "./OrchestrationContracts.ts";
 
 interface PersistedWorkflowsFile {
-  readonly version: 1;
+  readonly version: 1 | 2;
   readonly workflows: ReadonlyArray<WorkflowPlan>;
 }
 
@@ -35,9 +35,16 @@ export class WorkflowStore {
     if (!NodeFS.existsSync(this.#filePath)) return;
     try {
       const raw = JSON.parse(NodeFS.readFileSync(this.#filePath, "utf8")) as PersistedWorkflowsFile;
-      if (raw?.version !== 1 || !Array.isArray(raw.workflows)) return;
+      if ((raw?.version !== 1 && raw?.version !== 2) || !Array.isArray(raw.workflows)) return;
+      let migrated = raw.version === 1;
       for (const plan of raw.workflows) {
-        this.#workflows.set(plan.workflowId, reconcileInterruptedPlan(plan));
+        const normalized: WorkflowPlan =
+          !plan.threadId && !plan.legacyUnscoped ? { ...plan, legacyUnscoped: true } : plan;
+        if (normalized !== plan) migrated = true;
+        this.#workflows.set(plan.workflowId, reconcileInterruptedPlan(normalized));
+      }
+      if (migrated) {
+        this.save();
       }
     } catch {
       // Corrupt store is ignored rather than crashing extension activation.
@@ -49,7 +56,7 @@ export class WorkflowStore {
     NodeFS.mkdirSync(dir, { recursive: true });
     const tmpPath = `${this.#filePath}.tmp`;
     const payload: PersistedWorkflowsFile = {
-      version: 1,
+      version: 2,
       workflows: this.list(),
     };
     NodeFS.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf8");
@@ -106,6 +113,15 @@ export class WorkflowStore {
     return Array.from(this.#workflows.values()).sort((a, b) =>
       b.updatedAt.localeCompare(a.updatedAt),
     );
+  }
+
+  listForThread(threadId: string | null | undefined): ReadonlyArray<WorkflowPlan> {
+    if (!threadId) return [];
+    return this.list().filter((plan) => plan.threadId === threadId && !plan.legacyUnscoped);
+  }
+
+  listLegacyUnscoped(): ReadonlyArray<WorkflowPlan> {
+    return this.list().filter((plan) => plan.legacyUnscoped === true || !plan.threadId);
   }
 
   get(workflowId: string): WorkflowPlan | undefined {

@@ -6611,6 +6611,16 @@
   "dbd3febb5f3e109a": "Abrir execução",
   "687716a9a272fdbc": ["Não foi possível baixar ", ["name"]],
   "42c2b330d1501e1d": "O anexo não está disponível.",
+  "b3fb789ca80eb6cc": "_Execution plan cancelled._",
+  "32145389a3a92aaa": [
+    "Workflow completed · Runs ",
+    ["_gt_1"],
+    "/",
+    ["_gt_2"],
+    " · Checks ",
+    ["_gt_3"],
+    "."
+  ],
   "e4213495c52a2956": "Falha ao interromper o turno atual.",
   "5a396eeba2174be7": "Não foi possível adicionar ao chat",
   "730483f0d07d3c11": "O editor de mensagens está ocupado; tente novamente quando estiver pronto.",

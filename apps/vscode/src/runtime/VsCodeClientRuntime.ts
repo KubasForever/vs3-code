@@ -517,6 +517,44 @@ export class VsCodeClientRuntime {
     return launched.threadId;
   }
 
+  async ensureThread(params: {
+    readonly threadId: ThreadId;
+    readonly projectId: ProjectId;
+    readonly title: string;
+    readonly instanceId?: ProviderInstanceId | undefined;
+    readonly model?: string | undefined;
+  }): Promise<ThreadId> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("ensureThread");
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    const config = await this.getServerConfig();
+    const defaultProvider =
+      config.providers.find((p) => p.enabled && p.status === "ready") ?? config.providers[0];
+    const instanceId =
+      params.instanceId ?? defaultProvider?.instanceId ?? ProviderInstanceId.make("devReplay");
+    const model = params.model ?? defaultProvider?.models[0]?.slug ?? "showcase";
+    try {
+      await this.#withActiveSession((client) =>
+        client["orchestration.dispatchCommand"]({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`cmd-thread-${NodeCrypto.randomUUID().slice(0, 8)}`),
+          threadId: params.threadId,
+          projectId: params.projectId,
+          title: (params.title.trim().slice(0, 80) || "Orchestration") as never,
+          modelSelection: { instanceId, model },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        }),
+      );
+    } catch {
+      // Thread may already exist on the server.
+    }
+    return params.threadId;
+  }
+
   async dispatchCommand(command: OrchestrationV2Command): Promise<void> {
     this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
     await this.#withActiveSession((client) => client["orchestration.dispatchCommand"](command));

@@ -812,11 +812,20 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
           }
           return;
         }
+        case "orchestrationSetActiveThread": {
+          if (this.#deps.orchestration) {
+            const snapshot = this.#deps.orchestration.setActiveThread(message.threadId);
+            send({ type: "orchestrationState", snapshot });
+          }
+          return;
+        }
         case "orchestrationCreatePlan": {
           if (this.#deps.orchestration) {
             try {
               await this.#deps.orchestration.createPlan({
                 task: message.task,
+                threadId: message.threadId,
+                projectId: message.projectId,
                 policy: message.policy,
                 permissionPolicy: message.permissionPolicy,
                 verificationCommand: message.verificationCommand,

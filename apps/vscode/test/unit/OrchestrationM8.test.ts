@@ -480,4 +480,83 @@ describe("M8 Intelligent Quota-Aware Multi-Agent Orchestration", () => {
     expect(parseStructuredDeterministicCommand("git push origin main")).toBeNull();
     expect(parseStructuredDeterministicCommand("git -c core.sshCommand=evil status")).toBeNull();
   });
+
+  it("M8.4: isolates workflows by threadId and conservatively migrates v1 legacy cancelled workflows", () => {
+    const dir = makeTempDir();
+    const legacyFile = NodePath.join(dir, "orchestration-workflows.json");
+    NodeFS.writeFileSync(
+      legacyFile,
+      JSON.stringify({
+        version: 1,
+        workflows: [
+          {
+            workflowId: "wf-legacy-1",
+            workspaceRoot: dir,
+            environmentId: "local",
+            originalTask: "Legacy cancelled Alpha 15 task",
+            complexity: "complex",
+            policy: "balanced",
+            permissionPolicy: "write",
+            budget: {
+              maxAgentRuns: 6,
+              maxSteps: 8,
+              maxRetries: 1,
+              maxParallelAgents: 2,
+              maxDurationMs: 900000,
+              quotaReservePercent: 10,
+            },
+            steps: [],
+            status: "cancelled",
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-01T00:01:00.000Z",
+            usedAgentRuns: 0,
+            usedDeterministicOps: 0,
+            usedRetries: 0,
+          },
+        ],
+      }),
+    );
+
+    const store = new WorkflowStore(dir);
+    expect(store.list()).toHaveLength(1);
+    expect(store.listLegacyUnscoped().map((w) => w.workflowId)).toEqual(["wf-legacy-1"]);
+    expect(store.list()[0]?.threadId).toBeUndefined();
+    expect(store.list()[0]?.legacyUnscoped).toBe(true);
+    expect(store.listForThread(null)).toEqual([]);
+    expect(store.listForThread("new-thread-1")).toEqual([]);
+
+    const engine = new WorkflowEngine({
+      store,
+      getProviders: () => [
+        makeProvider({
+          instanceId: "codex-1",
+          driver: "codex",
+          models: [
+            { slug: "gpt-6.2-sol", name: "GPT 6.2 Sol", isCustom: false, capabilities: null },
+          ],
+        }),
+      ],
+      executeAgentStep: async (req) => ({ threadId: `child-${req.step.id}`, outputSummary: "ok" }),
+      executeDeterministicStep: async () => ({ exitCode: 0, outputSummary: "ok" }),
+    });
+
+    const planA = engine.createPlan({
+      workspaceRoot: dir,
+      environmentId: "local",
+      threadId: "thread-A",
+      task: "Task for thread A",
+    });
+    const planB = engine.createPlan({
+      workspaceRoot: dir,
+      environmentId: "local",
+      threadId: "thread-B",
+      task: "Task for thread B",
+    });
+
+    const reloaded = new WorkflowStore(dir);
+    expect(reloaded.listForThread("thread-A").map((w) => w.workflowId)).toEqual([planA.workflowId]);
+    expect(reloaded.listForThread("thread-B").map((w) => w.workflowId)).toEqual([planB.workflowId]);
+    expect(reloaded.listForThread("thread-C")).toEqual([]);
+    expect(reloaded.listLegacyUnscoped().map((w) => w.workflowId)).toEqual(["wf-legacy-1"]);
+  });
 });

@@ -5978,6 +5978,16 @@
   "dbd3febb5f3e109a": "打开运行",
   "687716a9a272fdbc": ["无法下载 ", ["name"]],
   "42c2b330d1501e1d": "附件不可用。",
+  "b3fb789ca80eb6cc": "_Execution plan cancelled._",
+  "32145389a3a92aaa": [
+    "Workflow completed · Runs ",
+    ["_gt_1"],
+    "/",
+    ["_gt_2"],
+    " · Checks ",
+    ["_gt_3"],
+    "."
+  ],
   "e4213495c52a2956": "无法中断当前这一轮。",
   "5a396eeba2174be7": "无法添加到对话",
   "730483f0d07d3c11": "输入框正忙，请在就绪后重试。",

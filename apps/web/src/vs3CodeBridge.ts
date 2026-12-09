@@ -35,6 +35,8 @@ export interface Vs3WorkflowStep {
   readonly command?: string | undefined;
   readonly status: string;
   readonly outputSummary?: string | undefined;
+  readonly toolSummaries?: ReadonlyArray<string> | undefined;
+  readonly changedFiles?: ReadonlyArray<string> | undefined;
   readonly routingReason?: string | undefined;
   readonly exitCode?: number | undefined;
   readonly error?: string | undefined;
@@ -42,6 +44,9 @@ export interface Vs3WorkflowStep {
 
 export interface Vs3WorkflowPlan {
   readonly workflowId: string;
+  readonly threadId?: string | undefined;
+  readonly createdAt: string;
+  readonly updatedAt: string;
   readonly originalTask: string;
   readonly complexity: "simple" | "standard" | "complex";
   readonly policy: Vs3RoutingPolicy;
@@ -63,6 +68,7 @@ export interface Vs3WorkflowPlan {
 export interface Vs3OrchestrationSnapshot {
   readonly mode: Vs3ExecutionMode;
   readonly policy: Vs3RoutingPolicy;
+  readonly activeThreadId?: string | null | undefined;
   readonly preferences?: Vs3OrchestrationPreferences | undefined;
   readonly workflows: ReadonlyArray<Vs3WorkflowPlan>;
   readonly lastError?: string | null | undefined;
@@ -77,8 +83,11 @@ interface Vs3CodeBridgeApi {
     listener: (snapshot: Vs3OrchestrationSnapshot) => void,
   ) => () => void;
   readonly setOrchestrationMode?: (mode: Vs3ExecutionMode, policy?: Vs3RoutingPolicy) => void;
+  readonly setOrchestrationActiveThread?: (threadId: string | null) => void;
   readonly createOrchestrationPlan?: (input: {
     readonly task: string;
+    readonly threadId?: string | undefined;
+    readonly projectId?: string | undefined;
     readonly policy?: Vs3RoutingPolicy | undefined;
     readonly permissionPolicy?: "read" | "write" | undefined;
     readonly verificationCommand?: string | undefined;
@@ -132,8 +141,14 @@ export function vs3SetOrchestrationMode(mode: Vs3ExecutionMode, policy?: Vs3Rout
   getBridge()?.setOrchestrationMode?.(mode, policy);
 }
 
+export function vs3SetOrchestrationActiveThread(threadId: string | null): void {
+  getBridge()?.setOrchestrationActiveThread?.(threadId);
+}
+
 export function vs3CreateOrchestrationPlan(input: {
   readonly task: string;
+  readonly threadId?: string | undefined;
+  readonly projectId?: string | undefined;
   readonly policy?: Vs3RoutingPolicy | undefined;
   readonly permissionPolicy?: "read" | "write" | undefined;
   readonly verificationCommand?: string | undefined;

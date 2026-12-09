@@ -6678,6 +6678,16 @@
   "dbd3febb5f3e109a": "Ausführung öffnen",
   "687716a9a272fdbc": [["name"], " konnte nicht heruntergeladen werden"],
   "42c2b330d1501e1d": "Der Anhang ist nicht verfügbar.",
+  "b3fb789ca80eb6cc": "_Execution plan cancelled._",
+  "32145389a3a92aaa": [
+    "Workflow completed · Runs ",
+    ["_gt_1"],
+    "/",
+    ["_gt_2"],
+    " · Checks ",
+    ["_gt_3"],
+    "."
+  ],
   "e4213495c52a2956": "Die aktuelle Runde konnte nicht unterbrochen werden.",
   "5a396eeba2174be7": "Kann nicht zum Chat hinzugefügt werden",
   "730483f0d07d3c11": "Das Eingabefeld ist beschäftigt; versuche es erneut, sobald es bereit ist.",

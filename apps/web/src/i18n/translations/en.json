@@ -6475,6 +6475,16 @@
   "dbd3febb5f3e109a": "Open run",
   "687716a9a272fdbc": ["Could not download ", ["name"]],
   "42c2b330d1501e1d": "The attachment is unavailable.",
+  "b3fb789ca80eb6cc": "_Execution plan cancelled._",
+  "32145389a3a92aaa": [
+    "Workflow completed · Runs ",
+    ["_gt_1"],
+    "/",
+    ["_gt_2"],
+    " · Checks ",
+    ["_gt_3"],
+    "."
+  ],
   "e4213495c52a2956": "Failed to interrupt the current turn.",
   "5a396eeba2174be7": "Unable to add to chat",
   "730483f0d07d3c11": "The composer is busy; try again once it is ready.",

@@ -542,6 +542,7 @@ export interface ChatComposerProps {
     | undefined;
 
   onCompactContext: () => void;
+  onOrchestratorSubmit?: ((task: string) => void) | undefined;
   onSend: (
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
@@ -688,6 +689,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onPageScrollKeyUp,
     onPageScrollRelease,
     onCompactContext,
+    onOrchestratorSubmit,
     onSend,
     onSteerNextQueuedMessage,
     captureDetachedSend,
@@ -2592,10 +2594,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event?.preventDefault();
       const task = promptRef.current.trim();
       if (!task) return false;
-      vs3CreateOrchestrationPlan({
-        task,
-        policy: vs3GetOrchestrationSnapshot().policy,
-      });
+      if (onOrchestratorSubmit) {
+        onOrchestratorSubmit(task);
+      } else {
+        vs3CreateOrchestrationPlan({
+          task,
+          policy: vs3GetOrchestrationSnapshot().policy,
+        });
+      }
       setPrompt("");
       return true;
     }
@@ -4655,8 +4661,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       dictationTakesFooter && "hidden",
                     )}
                   >
-                    {vs3PresentationMode() === "sidebar" ? <Vs3ComposerModeControl /> : null}
-                    {composerControls}
+                    {vs3PresentationMode() === "sidebar" ? (
+                      <Vs3ComposerModeControl
+                        renderInOrchestrator={() => null}
+                        fallback={composerControls}
+                      />
+                    ) : (
+                      composerControls
+                    )}
                   </div>
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
@@ -4769,7 +4781,13 @@ const VS3_POLICY_LABELS = {
   manual: "Manual",
 } as const;
 
-const Vs3ComposerModeControl = memo(function Vs3ComposerModeControl() {
+const Vs3ComposerModeControl = memo(function Vs3ComposerModeControl({
+  renderInOrchestrator,
+  fallback,
+}: {
+  readonly renderInOrchestrator?: () => null;
+  readonly fallback?: React.ReactNode;
+}) {
   const [snapshot, setSnapshot] = useState(vs3GetOrchestrationSnapshot);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs unified composer selector with host orchestration mode
   useEffect(() => vs3SubscribeOrchestration(setSnapshot), []);
@@ -4777,42 +4795,47 @@ const Vs3ComposerModeControl = memo(function Vs3ComposerModeControl() {
   const label = isOrchestrator ? `Orchestrator · ${VS3_POLICY_LABELS[snapshot.policy]}` : "Single";
 
   return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <ComposerControl
-            size="xs"
-            data-vs3-action="orchestrator-mode"
-            aria-label={
-              isOrchestrator ? `Execution mode: ${label}` : "Execution mode: Single Agent"
-            }
-            className={cn(isOrchestrator && "bg-accent text-accent-foreground")}
-          />
-        }
-      >
-        <WorkflowIcon className="size-3.5" />
-        <span data-composer-control-label="true" className="truncate">
-          {label}
-        </span>
-        <ChevronDownIcon data-composer-control-chevron="" className="size-3" />
-      </MenuTrigger>
-      <MenuPopup align="start" side="top" sideOffset={4} data-vs3-mode-menu="">
-        <MenuItem onClick={() => vs3SetOrchestrationMode("single")}>
-          <span className="min-w-0 flex-1">Single Agent</span>
-          {!isOrchestrator ? <CheckIcon className="size-3" /> : null}
-        </MenuItem>
-        <MenuSeparator />
-        {(["quality_first", "balanced", "quota_saver", "manual"] as const).map((policy) => (
-          <MenuItem key={policy} onClick={() => vs3SetOrchestrationMode("orchestrator", policy)}>
-            <span className="min-w-0 flex-1">Orchestrator · {VS3_POLICY_LABELS[policy]}</span>
-            {isOrchestrator && snapshot.policy === policy ? <CheckIcon className="size-3" /> : null}
+    <>
+      <Menu>
+        <MenuTrigger
+          render={
+            <ComposerControl
+              size="xs"
+              data-vs3-action="orchestrator-mode"
+              aria-label={
+                isOrchestrator ? `Execution mode: ${label}` : "Execution mode: Single Agent"
+              }
+              className={cn(isOrchestrator && "bg-accent text-accent-foreground")}
+            />
+          }
+        >
+          <WorkflowIcon className="size-3.5" />
+          <span data-composer-control-label="true" className="truncate">
+            {label}
+          </span>
+          <ChevronDownIcon data-composer-control-chevron="" className="size-3" />
+        </MenuTrigger>
+        <MenuPopup align="start" side="top" sideOffset={4} data-vs3-mode-menu="">
+          <MenuItem onClick={() => vs3SetOrchestrationMode("single")}>
+            <span className="min-w-0 flex-1">Single Agent</span>
+            {!isOrchestrator ? <CheckIcon className="size-3" /> : null}
           </MenuItem>
-        ))}
-        <MenuSeparator />
-        <MenuItem onClick={() => vs3OpenSettings("general")}>
-          <span>Orchestration preferences...</span>
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+          <MenuSeparator />
+          {(["quality_first", "balanced", "quota_saver", "manual"] as const).map((policy) => (
+            <MenuItem key={policy} onClick={() => vs3SetOrchestrationMode("orchestrator", policy)}>
+              <span className="min-w-0 flex-1">Orchestrator · {VS3_POLICY_LABELS[policy]}</span>
+              {isOrchestrator && snapshot.policy === policy ? (
+                <CheckIcon className="size-3" />
+              ) : null}
+            </MenuItem>
+          ))}
+          <MenuSeparator />
+          <MenuItem onClick={() => vs3OpenSettings("general")}>
+            <span>Orchestration preferences...</span>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      {isOrchestrator && renderInOrchestrator ? renderInOrchestrator() : fallback}
+    </>
   );
 });

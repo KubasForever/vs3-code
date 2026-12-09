@@ -26,11 +26,19 @@ export interface AgentExecutionRequest {
   readonly model: string;
   readonly prompt: string;
   readonly worktreePath?: string | undefined;
+  readonly onProgress?:
+    | ((progress: {
+        readonly threadId?: string | undefined;
+        readonly outputSummary?: string | undefined;
+        readonly toolSummaries?: ReadonlyArray<string> | undefined;
+      }) => void)
+    | undefined;
 }
 
 export interface AgentExecutionResult {
   readonly threadId: string;
   readonly outputSummary: string;
+  readonly toolSummaries?: ReadonlyArray<string> | undefined;
   readonly changedFiles?: ReadonlyArray<string> | undefined;
   readonly diffRef?: string | undefined;
   readonly checkpointRef?: string | undefined;
@@ -204,6 +212,7 @@ export class WorkflowEngine {
     readonly workspaceRoot: string;
     readonly environmentId: string;
     readonly projectId?: string | undefined;
+    readonly threadId?: string | undefined;
     readonly task: string;
     readonly policy?: RoutingPolicy | undefined;
     readonly permissionPolicy?: StepPermissionScope | undefined;
@@ -507,6 +516,7 @@ export class WorkflowEngine {
       workspaceRoot: input.workspaceRoot,
       environmentId: input.environmentId,
       projectId: input.projectId,
+      ...(input.threadId ? { threadId: input.threadId } : {}),
       originalTask: input.task,
       complexity,
       policy,
@@ -927,6 +937,28 @@ export class WorkflowEngine {
         model,
         prompt,
         worktreePath,
+        onProgress: (progress) => {
+          const snap = this.#deps.store.get(workflowId);
+          if (!snap || snap.status === "cancelled" || snap.status === "paused") return;
+          this.#emit({
+            ...snap,
+            steps: snap.steps.map((s) =>
+              s.id === stepId
+                ? {
+                    ...s,
+                    ...(progress.threadId ? { threadId: progress.threadId } : {}),
+                    ...(progress.outputSummary !== undefined
+                      ? { outputSummary: progress.outputSummary }
+                      : {}),
+                    ...(progress.toolSummaries !== undefined
+                      ? { toolSummaries: progress.toolSummaries }
+                      : {}),
+                  }
+                : s,
+            ),
+            updatedAt: new Date().toISOString(),
+          });
+        },
       });
       const current = this.#deps.store.get(workflowId)!;
       if (current.status === "cancelled" || current.status === "paused") return;
@@ -942,6 +974,7 @@ export class WorkflowEngine {
                     : ("completed" as const),
                 threadId: result.threadId,
                 outputSummary: result.outputSummary,
+                toolSummaries: result.toolSummaries,
                 changedFiles: result.changedFiles,
                 diffRef: result.diffRef,
                 checkpointRef: result.checkpointRef,

@@ -27,6 +27,7 @@ const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 export interface OrchestrationSnapshot {
   readonly mode: ExecutionMode;
   readonly policy: RoutingPolicy;
+  readonly activeThreadId: string | null;
   readonly preferences: OrchestrationPreferences;
   readonly workflows: ReadonlyArray<WorkflowPlan>;
 }
@@ -41,6 +42,7 @@ export class OrchestrationCoordinator {
   readonly #listeners = new Set<(snapshot: OrchestrationSnapshot) => void>();
   #mode: ExecutionMode = "single";
   #policy: RoutingPolicy;
+  #activeThreadId: string | null = null;
   #preferences: OrchestrationPreferences;
   #cachedProviders: ReadonlyArray<ServerProvider> = [];
   #projectId: ProjectId | undefined;
@@ -95,14 +97,32 @@ export class OrchestrationCoordinator {
           prompt: req.prompt,
         });
         const deadline = Date.now() + 120_000;
+        let lastOutput = "";
+        let lastToolCount = -1;
         while (Date.now() < deadline) {
           const projection = await this.#runtime.getThreadProjection(threadId);
+          const assistantMsgs = projection.messages.filter((m) => m.role === "assistant");
+          const currentOutput = assistantMsgs
+            .map((m) => m.text)
+            .filter(Boolean)
+            .join("\n\n")
+            .slice(0, 4000);
+          const toolSummaries = projection.nodes.slice(-8).map((n) => `${n.kind} (${n.status})`);
+          if (currentOutput !== lastOutput || toolSummaries.length !== lastToolCount) {
+            lastOutput = currentOutput;
+            lastToolCount = toolSummaries.length;
+            req.onProgress?.({
+              threadId,
+              outputSummary: currentOutput || undefined,
+              toolSummaries: toolSummaries.length > 0 ? toolSummaries : undefined,
+            });
+          }
           const latestRun = projection.runs[projection.runs.length - 1];
           if (latestRun && latestRun.status !== "running" && latestRun.status !== "queued") {
-            const assistantMsg = projection.messages.findLast((m) => m.role === "assistant");
             return {
               threadId,
-              outputSummary: assistantMsg?.text?.slice(0, 1200) ?? `Completed ${req.step.role}`,
+              outputSummary: currentOutput || `Completed ${req.step.role}`,
+              toolSummaries: toolSummaries.length > 0 ? toolSummaries : undefined,
             };
           }
           await new Promise((r) => setTimeout(r, 400));
@@ -158,9 +178,17 @@ export class OrchestrationCoordinator {
     return {
       mode: this.#mode,
       policy: this.#policy,
+      activeThreadId: this.#activeThreadId,
       preferences: this.#preferences,
-      workflows: this.#store.list(),
+      workflows: this.#store.listForThread(this.#activeThreadId),
     };
+  }
+
+  setActiveThread(threadId: string | null): OrchestrationSnapshot {
+    if (this.#activeThreadId === threadId) return this.getSnapshot();
+    this.#activeThreadId = threadId;
+    this.#notify();
+    return this.getSnapshot();
   }
 
   onDidChange(listener: (snapshot: OrchestrationSnapshot) => void): () => void {
@@ -199,6 +227,8 @@ export class OrchestrationCoordinator {
 
   async createPlan(input: {
     readonly task: string;
+    readonly threadId?: string | undefined;
+    readonly projectId?: string | undefined;
     readonly policy?: RoutingPolicy | undefined;
     readonly permissionPolicy?: StepPermissionScope | undefined;
     readonly verificationCommand?: string | undefined;
@@ -206,9 +236,25 @@ export class OrchestrationCoordinator {
     this.#trustGuard.assertCanStartManagedServer();
     const config = await this.#runtime.getServerConfig();
     this.#cachedProviders = config.providers;
+    if (input.threadId) {
+      this.#activeThreadId = input.threadId;
+      const projects = this.#viewStore.getProjects(config.environment.environmentId);
+      const resolvedProjectId =
+        (input.projectId as ProjectId | undefined) ??
+        this.#projectId ??
+        projects[0]?.id ??
+        (await this.#runtime.createProject(this.#workspaceRoot, "Orchestration"));
+      await this.#runtime.ensureThread({
+        threadId: input.threadId as ThreadId,
+        projectId: resolvedProjectId,
+        title: input.task,
+      });
+    }
     return this.#engine.createPlan({
       workspaceRoot: this.#workspaceRoot,
       environmentId: this.#runtime.activeEnvironmentId ?? "local",
+      projectId: input.projectId,
+      threadId: input.threadId ?? this.#activeThreadId ?? undefined,
       task: input.task,
       policy: input.policy ?? this.#policy,
       permissionPolicy: input.permissionPolicy ?? "write",

@@ -100,6 +100,61 @@ const writeUserSettings = async (theme = "Dark Modern") => {
 };
 await writeUserSettings("Dark Modern");
 
+const legacyGlobalStorageDir = NodePath.join(
+  profileDir,
+  "User",
+  "globalStorage",
+  "kubasforever.vs3-code",
+);
+NodeFS.mkdirSync(legacyGlobalStorageDir, { recursive: true });
+NodeFS.writeFileSync(
+  NodePath.join(legacyGlobalStorageDir, "orchestration-workflows.json"),
+  JSON.stringify({
+    version: 1,
+    workflows: [
+      {
+        workflowId: "wf-legacy-cancelled-1",
+        workspaceRoot: workspaceDir,
+        environmentId: "local",
+        originalTask: "Historical Alpha 15 cancelled task that must not leak",
+        complexity: "complex",
+        policy: "balanced",
+        permissionPolicy: "write",
+        budget: {
+          maxAgentRuns: 6,
+          maxSteps: 8,
+          maxRetries: 1,
+          maxParallelAgents: 2,
+          maxDurationMs: 900000,
+          quotaReservePercent: 10,
+        },
+        steps: [
+          {
+            id: "verify",
+            title: "Run deterministic verification",
+            role: "test_executor",
+            kind: "deterministic",
+            dependsOn: [],
+            permissionScope: "read",
+            requiredCapabilities: {},
+            command: "git status --short",
+            expectedOutputs: [],
+            verificationCriteria: [],
+            status: "cancelled",
+            retryCount: 0,
+          },
+        ],
+        status: "cancelled",
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:01:00.000Z",
+        usedAgentRuns: 0,
+        usedDeterministicOps: 0,
+        usedRetries: 0,
+      },
+    ],
+  }),
+);
+
 await NodeFSP.writeFile(
   fixtureBinary,
   [
@@ -1455,11 +1510,15 @@ try {
     await sidebarFrame.getByText("hello.ts", { exact: false }).first().waitFor();
     await screenshot(session1.page, "editor-context");
 
-    // M8.3: Unified composer execution-mode menu, plan preview, budget editor, approval, and execution
+    // M8.4: Conversation-native Orchestrator UX, zero legacy leakage, collapsible plan, real timeline activity, and cancel/consecutive workflows
     try {
       NodeFS.writeFileSync(
+        NodePath.join(workspaceDir, "math.test.mjs"),
+        'import test from "node:test";\nimport assert from "node:assert/strict";\ntest("adds numbers", () => { assert.equal(1 + 2, 3); });\n',
+      );
+      NodeFS.writeFileSync(
         NodePath.join(workspaceDir, "package.json"),
-        JSON.stringify({ name: "clean-workspace", scripts: { test: 'node -e "process.exit(0)"' } }),
+        JSON.stringify({ name: "clean-workspace", scripts: { test: "node --test math.test.mjs" } }),
       );
       await sidebarFrame.locator('[data-vs3-action="orchestrator-mode"]').click();
       await sidebarFrame.locator("[data-vs3-mode-menu]").waitFor({ timeout: 10_000 });
@@ -1467,14 +1526,37 @@ try {
         .locator("[data-vs3-mode-menu]")
         .getByRole("menuitem", { name: /Orchestrator · Balanced/i })
         .click();
-      await sidebarFrame.locator("[data-vs3-orchestrator-panel]").waitFor({ timeout: 10_000 });
+      // Empty Orchestrator conversation must NOT show workflow cards or leak legacy cancelled workflows
+      if (
+        await sidebarFrame
+          .locator("[data-vs3-orchestrator-panel]")
+          .isVisible()
+          .catch(() => false)
+      ) {
+        throw new Error("Empty Orchestrator thread leaked an orchestration panel.");
+      }
+      await screenshot(session1.page, "orchestrator-empty");
+
+      const task1 = "Add unit tests and fix helper, max 3 model runs";
       const composer = sidebarFrame.locator('[contenteditable="true"]').first();
       await composer.click();
-      await composer.fill(
-        "Fix small helper bug, add unit tests, and use no more than 3 model runs.",
-      );
+      await composer.fill(task1);
       await composer.press("Enter");
-      await sidebarFrame.locator("[data-vs3-workflow-card]").first().waitFor({ timeout: 10_000 });
+      await sidebarFrame
+        .locator("[data-vs3-orchestrator-panel]")
+        .first()
+        .waitFor({ timeout: 10_000 });
+      await sidebarFrame.getByText(task1, { exact: true }).waitFor({ timeout: 10_000 });
+      await screenshot(session1.page, "orchestrator-plan-expanded");
+
+      // Test collapse & expand
+      const planToggle = sidebarFrame.locator("[data-vs3-plan-toggle]").first();
+      await planToggle.click();
+      await screenshot(session1.page, "orchestrator-plan-collapsed");
+      await planToggle.click();
+
+      // Open details to verify budget editor, then assign Showcase and approve
+      await sidebarFrame.locator("[data-vs3-orchestrator-panel] details summary").first().click();
       await sidebarFrame.locator("[data-vs3-budget-editor]").first().waitFor({ timeout: 10_000 });
       const assignButtons = sidebarFrame.locator("[data-vs3-assign-step]");
       const assignCount = await assignButtons.count();
@@ -1485,27 +1567,52 @@ try {
           .first()
           .click();
       }
-      await screenshot(session1.page, "orchestrator-plan");
       await sidebarFrame.getByRole("button", { name: /Approve & Run/i }).click();
       await sidebarFrame
         .locator("[data-vs3-workflow-card]")
-        .getByText("Completed", { exact: true })
+        .getByText(/Completed/i)
         .first()
         .waitFor({ timeout: 35_000 });
+      await sidebarFrame
+        .getByText(/Workflow completed/i)
+        .first()
+        .waitFor({ timeout: 10_000 });
       await screenshot(session1.page, "orchestrator-completed");
+
+      // Consecutive workflow in same thread -> cancel
+      const task2 = "Second workflow to cancel cleanly";
+      await composer.click();
+      await composer.fill(task2);
+      await composer.press("Enter");
+      await sidebarFrame.getByText(task2, { exact: true }).waitFor({ timeout: 10_000 });
+      await sidebarFrame
+        .getByRole("button", { name: /Cancel/i })
+        .first()
+        .click();
+      await sidebarFrame
+        .getByText(/Execution plan cancelled/i)
+        .first()
+        .waitFor({ timeout: 10_000 });
+      await screenshot(session1.page, "orchestrator-cancelled");
+
+      // New thread in Orchestrator mode must start clean
+      await sidebarFrame.locator('[data-vs3-action="new-conversation"]').first().click();
+      await sidebarFrame
+        .locator("[data-vs3-orchestrator-panel]")
+        .waitFor({ state: "hidden", timeout: 10_000 });
+      await screenshot(session1.page, "orchestrator-new-thread-clean");
+
+      // Switch back to Single Agent
       await sidebarFrame.locator('[data-vs3-action="orchestrator-mode"]').click();
       await sidebarFrame
         .locator("[data-vs3-mode-menu]")
         .getByRole("menuitem", { name: /^Single Agent$/i })
         .click();
-      await sidebarFrame
-        .locator("[data-vs3-orchestrator-panel]")
-        .waitFor({ state: "hidden", timeout: 10_000 });
-      console.log("[vs3-install] M8.3 unified composer Orchestrator workflow verified");
+      console.log("[vs3-install] M8.4 conversation-native Orchestrator workflow verified");
     } catch (error) {
       await screenshot(session1.page, "orchestrator-failed").catch(() => {});
       verificationFailures.push(
-        new Error("M8.3 Orchestrator installed workflow", { cause: error }),
+        new Error("M8.4 Orchestrator installed workflow", { cause: error }),
       );
       if (
         await sidebarFrame
@@ -1582,6 +1689,61 @@ try {
   // 4. Restricted Mode in untrusted workspace.
   console.log("[vs3-install] Testing Restricted Mode...");
   await writeUserSettings("Dark Modern");
+
+  const legacyGlobalStorageDir = NodePath.join(
+    profileDir,
+    "User",
+    "globalStorage",
+    "kubasforever.vs3-code",
+  );
+  NodeFS.mkdirSync(legacyGlobalStorageDir, { recursive: true });
+  NodeFS.writeFileSync(
+    NodePath.join(legacyGlobalStorageDir, "orchestration-workflows.json"),
+    JSON.stringify({
+      version: 1,
+      workflows: [
+        {
+          workflowId: "wf-legacy-cancelled-1",
+          workspaceRoot: workspaceDir,
+          environmentId: "local",
+          originalTask: "Historical Alpha 15 cancelled task that must not leak",
+          complexity: "complex",
+          policy: "balanced",
+          permissionPolicy: "write",
+          budget: {
+            maxAgentRuns: 6,
+            maxSteps: 8,
+            maxRetries: 1,
+            maxParallelAgents: 2,
+            maxDurationMs: 900000,
+            quotaReservePercent: 10,
+          },
+          steps: [
+            {
+              id: "verify",
+              title: "Run deterministic verification",
+              role: "test_executor",
+              kind: "deterministic",
+              dependsOn: [],
+              permissionScope: "read",
+              requiredCapabilities: {},
+              command: "git status --short",
+              expectedOutputs: [],
+              verificationCriteria: [],
+              status: "cancelled",
+              retryCount: 0,
+            },
+          ],
+          status: "cancelled",
+          createdAt: "2026-12-01T00:00:00.000Z",
+          updatedAt: "2026-12-01T00:01:00.000Z",
+          usedAgentRuns: 0,
+          usedDeterministicOps: 0,
+          usedRetries: 0,
+        },
+      ],
+    }),
+  );
   const session3 = await launchInstalledVsCode({
     targetWorkspace: untrustedWorkspaceDir,
     disableTrust: false,

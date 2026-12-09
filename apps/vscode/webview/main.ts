@@ -389,10 +389,18 @@ const notifyOrchestration = () => {
       ...(policy ? { policy } : {}),
     });
   },
+  setOrchestrationActiveThread(threadId) {
+    postToHost({
+      type: "orchestrationSetActiveThread",
+      threadId,
+    });
+  },
   createOrchestrationPlan(input) {
     postToHost({
       type: "orchestrationCreatePlan",
       task: input.task,
+      ...(input.threadId ? { threadId: input.threadId } : {}),
+      ...(input.projectId ? { projectId: input.projectId } : {}),
       ...(input.policy ? { policy: input.policy } : {}),
       ...(input.permissionPolicy ? { permissionPolicy: input.permissionPolicy } : {}),
       ...(input.verificationCommand ? { verificationCommand: input.verificationCommand } : {}),
