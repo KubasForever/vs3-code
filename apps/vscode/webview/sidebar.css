@@ -132,16 +132,51 @@ html[data-vs3-presentation="sidebar"] [data-chat-composer-body] {
 }
 [data-vs3-model-picker] [data-model-picker-sidebar] > div > div {
   flex-direction: row;
-  gap: 2px;
-  padding: 3px 4px;
+  gap: 6px;
+  padding: 4px 8px;
 }
 [data-vs3-model-picker] [data-model-picker-provider] {
-  flex: 0 0 26px;
-  width: 26px;
+  flex: 0 0 30px;
+  width: 30px;
+}
+[data-vs3-model-picker] [data-model-picker-provider] button {
+  width: 30px;
+  height: 28px;
+  padding: 4px;
+  border-radius: 6px;
+}
+[data-vs3-model-picker] [data-model-picker-provider] button svg,
+[data-vs3-model-picker] [data-model-picker-provider] button img {
+  width: 16px;
+  height: 16px;
+}
+[data-vs3-model-picker] [data-model-picker-provider] button:hover {
+  background: var(--accent);
 }
 [data-vs3-model-picker] [data-model-picker-provider] button[aria-pressed="true"] {
   background: var(--sidebar-row-selected);
   box-shadow: inset 0 -2px var(--ring);
+}
+html[data-vs3-presentation="sidebar"] [data-chat-provider-model-picker="true"] {
+  height: 26px;
+  min-height: 26px;
+  padding-inline: 6px;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+html[data-vs3-presentation="sidebar"] [data-chat-provider-model-picker="true"] > span {
+  gap: 5px;
+}
+html[data-vs3-presentation="sidebar"] [data-chat-provider-model-picker-icon],
+html[data-vs3-presentation="sidebar"] [data-chat-provider-model-picker-icon] svg,
+html[data-vs3-presentation="sidebar"] [data-chat-provider-model-picker-icon] img {
+  width: 14px;
+  height: 14px;
+}
+html[data-vs3-presentation="sidebar"] [data-chat-provider-model-picker-label="true"] {
+  font-size: 11.5px;
+  line-height: 1.2;
 }
 [data-vs3-model-picker] input[role="combobox"],
 [data-vs3-model-picker] [data-slot="combobox-item-content"] .truncate {

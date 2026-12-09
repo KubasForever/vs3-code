@@ -13,6 +13,7 @@ import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react
 
 import { m, type MessageResolver } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
+import { vs3PresentationMode } from "../../vs3CodeBridge";
 import {
   Menu,
   MenuPopup,
@@ -549,6 +550,7 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
   const gt = useGT();
   const messages = useMessages();
   const picker = use(DockedPickerContext);
+  const isVs3Sidebar = vs3PresentationMode() !== null;
   const visibility = props.traits
     ? getTraitsSectionVisibility({ ...props.traits, resolve: messages })
     : null;
@@ -567,9 +569,11 @@ export function ComposerEffortColumn(props: { traits: TraitsSelectionInput | nul
                 ? gt({ context: "heading for model options" })`Options`
                 : gt({ context: "heading for reasoning effort levels" })`Effort`)}
           </span>
-          <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
-            {picker.modelLabel}
-          </span>
+          {isVs3Sidebar ? null : (
+            <span className="ms-auto min-w-0 truncate text-muted-foreground text-xs">
+              {picker.modelLabel}
+            </span>
+          )}
         </div>
       </div>
       {/* pt-2.5 puts the first level on the same line as the first model. */}

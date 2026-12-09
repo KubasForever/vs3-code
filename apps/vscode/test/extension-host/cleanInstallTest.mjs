@@ -343,6 +343,40 @@ async function checkPicker(page, sidebar) {
         await trigger.press("Enter");
         const popup = sidebar.locator("[data-vs3-model-picker]");
         await popup.waitFor();
+        if (width === 400 && height === 900) {
+          const m72Metrics = await trigger.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            const label = el.querySelector('[data-chat-provider-model-picker-label="true"]');
+            const fontSize = label ? Number.parseFloat(getComputedStyle(label).fontSize) : 0;
+            return { height: rect.height, fontSize };
+          });
+          NodeAssert.ok(
+            m72Metrics.height <= 28 && m72Metrics.fontSize > 0 && m72Metrics.fontSize <= 12.5,
+            `Expected compact composer trigger (<=28px height, <=12.5px font), got ${JSON.stringify(m72Metrics)}`,
+          );
+          const quotaCount = await popup.locator("[data-model-quota-indicator]").count();
+          NodeAssert.equal(
+            quotaCount,
+            0,
+            "Expected zero quota indicators in VS3 Code model picker",
+          );
+          const effortHeaderSpans = await popup
+            .locator("[data-model-picker-effort] .border-b > span")
+            .count();
+          NodeAssert.equal(
+            effortHeaderSpans,
+            1,
+            "Expected Thinking Level header to omit redundant selected-model label",
+          );
+          const providerBtnWidth = await popup
+            .locator("[data-model-picker-provider] button")
+            .first()
+            .evaluate((el) => el.getBoundingClientRect().width);
+          NodeAssert.ok(
+            providerBtnWidth >= 28,
+            `Expected provider button width >= 28px, got ${providerBtnWidth}`,
+          );
+        }
         const bounds = await popup.evaluate((element) => {
           const { top, right, bottom, left, width, height } = element.getBoundingClientRect();
           const content = element.querySelector("[data-slot=popover-viewport]");

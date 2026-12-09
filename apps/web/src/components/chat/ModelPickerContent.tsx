@@ -30,6 +30,7 @@ import {
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import { resolveModelQuotaIndicator, type ModelQuotaIndicator } from "./modelQuotaIndicator";
+import { vs3PresentationMode } from "../../vs3CodeBridge";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
@@ -893,9 +894,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       .filter((entry) => shouldShowInstanceBadge(entry, instanceEntries))
       .map((entry) => entry.instanceId),
   );
-  const quotaByInstance = new Map(
-    instanceEntries.map((entry) => [entry.instanceId, entry.snapshot.usageLimits] as const),
-  );
+  const hideQuotaIndicators = vs3PresentationMode() !== null;
+  const quotaByInstance = hideQuotaIndicators
+    ? new Map()
+    : new Map(
+        instanceEntries.map((entry) => [entry.instanceId, entry.snapshot.usageLimits] as const),
+      );
   const modelListExtraData = {
     badgedInstanceIds,
     favoritesSet,
@@ -1219,10 +1223,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
-                const quotaIndicator: ModelQuotaIndicator | null = resolveModelQuotaIndicator(
-                  quotaByInstance.get(model.instanceId),
-                  model.slug,
-                );
+                const quotaIndicator: ModelQuotaIndicator | null = hideQuotaIndicators
+                  ? null
+                  : resolveModelQuotaIndicator(quotaByInstance.get(model.instanceId), model.slug);
                 return (
                   <ModelListRow
                     key={modelKey}
