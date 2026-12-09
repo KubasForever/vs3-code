@@ -74,6 +74,7 @@ import {
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { AppRouteModal, AppRouteModalClose } from "../AppRouteModal";
+import { vs3PresentationMode } from "../../vs3CodeBridge";
 import { Skeleton } from "../ui/skeleton";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -532,12 +533,13 @@ export function UsagePage() {
     </div>
   );
 
-  return (
-    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
+  const isVs3Editor = vs3PresentationMode() !== null;
+  const content = (
+    <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
-          <AppRouteModalClose />
+          {isVs3Editor ? null : <AppRouteModalClose />}
         </header>
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
@@ -617,6 +619,23 @@ export function UsagePage() {
           }}
         />
       ) : null}
+    </>
+  );
+
+  if (isVs3Editor) {
+    return (
+      <div
+        data-vs3-usage-editor=""
+        className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background text-foreground"
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <AppRouteModal label={gt`Usage`} actionsRef={modalActionsRef}>
+      {content}
     </AppRouteModal>
   );
 }

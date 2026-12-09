@@ -13,13 +13,12 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
-  SplitSquareHorizontalIcon,
 } from "lucide-react";
 import { memo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useQuietThreadShell } from "../../state/entities";
-import { vs3OpenSettings, vs3OpenSplit, vs3OpenUsage } from "../../vs3CodeBridge";
+import { vs3OpenSettings, vs3OpenUsage } from "../../vs3CodeBridge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -181,10 +180,6 @@ export const Vs3SidebarHeader = memo(function Vs3SidebarHeader({
                 Archive
               </MenuItem>
               <MenuSeparator />
-              <MenuItem onClick={() => vs3OpenSplit(environmentId, threadId)}>
-                <SplitSquareHorizontalIcon className="size-3.5" />
-                Split
-              </MenuItem>
               <MenuItem onClick={handleCopy}>
                 <CopyIcon className="size-3.5" />
                 Copy

@@ -945,6 +945,14 @@ try {
     await sidebarFrame
       .locator("[data-vs3-overflow-popup]")
       .waitFor({ state: "visible", timeout: 10_000 });
+    NodeAssert.equal(
+      await sidebarFrame
+        .locator("[data-vs3-overflow-popup]")
+        .getByRole("menuitem", { name: /^Split$/i })
+        .count(),
+      0,
+      "Expected Split to be removed from VS3 Code conversation overflow menu",
+    );
     await session1.page.screenshot({
       path: NodePath.join(evidenceDir, "02-overflow-menu.png"),
     });
@@ -1088,9 +1096,15 @@ try {
       .nth(2)
       .frameLocator("iframe#active-frame");
     await usageFrame
-      .getByText(/Usage|Limits/i)
-      .first()
-      .waitFor({ timeout: 25_000 });
+      .locator("[data-vs3-usage-editor]")
+      .waitFor({ state: "visible", timeout: 25_000 });
+    await sidebarFrame.locator('[contenteditable="true"]').first().click();
+    await new Promise((r) => setTimeout(r, 300));
+    NodeAssert.equal(
+      await usageFrame.locator("[data-vs3-usage-editor]").isVisible(),
+      true,
+      "Expected Provider Usage editor to stay visible after clicking in VS3 Code chat",
+    );
     await screenshot(session1.page, "14-provider-usage");
     console.log("[vs3-install] 14-provider-usage.png captured (M7 Provider Usage overview)");
     await session1.page.keyboard.press("Meta+w");

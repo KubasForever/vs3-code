@@ -1,12 +1,9 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-
 export type Vs3PresentationMode = "sidebar" | "settings" | "panel";
 
 interface Vs3CodeBridgeApi {
   readonly presentationMode?: Vs3PresentationMode;
   readonly openSettings?: (section?: string) => void;
   readonly openUsage?: () => void;
-  readonly openSplit?: (environmentId: EnvironmentId, threadId: ThreadId) => void;
 }
 
 function getBridge(): Vs3CodeBridgeApi | undefined {
@@ -26,8 +23,4 @@ export function vs3OpenSettings(section?: string): void {
 
 export function vs3OpenUsage(): void {
   getBridge()?.openUsage?.();
-}
-
-export function vs3OpenSplit(environmentId: EnvironmentId, threadId: ThreadId): void {
-  getBridge()?.openSplit?.(environmentId, threadId);
 }
