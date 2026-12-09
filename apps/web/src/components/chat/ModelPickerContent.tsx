@@ -29,6 +29,7 @@ import {
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
+import { resolveModelQuotaIndicator, type ModelQuotaIndicator } from "./modelQuotaIndicator";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
@@ -892,12 +893,16 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       .filter((entry) => shouldShowInstanceBadge(entry, instanceEntries))
       .map((entry) => entry.instanceId),
   );
+  const quotaByInstance = new Map(
+    instanceEntries.map((entry) => [entry.instanceId, entry.snapshot.usageLimits] as const),
+  );
   const modelListExtraData = {
     badgedInstanceIds,
     favoritesSet,
     modelJumpLabelByKey,
     activeModelKey,
     selectedModelKeySet,
+    quotaByInstance,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -1214,6 +1219,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                 }
                 const disabledReason =
                   getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
+                const quotaIndicator: ModelQuotaIndicator | null = resolveModelQuotaIndicator(
+                  quotaByInstance.get(model.instanceId),
+                  model.slug,
+                );
                 return (
                   <ModelListRow
                     key={modelKey}
@@ -1239,6 +1248,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     unavailable={model.isUnavailable === true}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
+                    quotaIndicator={quotaIndicator}
                     onToggleFavorite={toggleFavorite}
                   />
                 );

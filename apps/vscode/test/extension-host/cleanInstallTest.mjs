@@ -1011,6 +1011,30 @@ try {
       "second provider enablement",
     );
 
+    // M7: Open Provider Usage overview via native command and capture evidence
+    await runCommandPalette(session1.page, "VS3 Code: Show Provider Usage");
+    await session1.page
+      .locator(".tab")
+      .filter({ hasText: "VS3 Code Provider Usage" })
+      .first()
+      .waitFor({ state: "visible", timeout: 15_000 });
+    await session1.page.waitForFunction(
+      () => document.querySelectorAll("iframe.webview").length >= 3,
+      undefined,
+      { timeout: 15_000 },
+    );
+    const usageFrame = session1.page
+      .frameLocator("iframe.webview")
+      .nth(2)
+      .frameLocator("iframe#active-frame");
+    await usageFrame
+      .getByText(/Usage|Limits/i)
+      .first()
+      .waitFor({ timeout: 25_000 });
+    await screenshot(session1.page, "14-provider-usage");
+    console.log("[vs3-install] 14-provider-usage.png captured (M7 Provider Usage overview)");
+    await session1.page.keyboard.press("Meta+w");
+
     await sidebarFrame.locator('[data-vs3-action="history"]').click();
     const historySearch = sidebarFrame.getByRole("combobox", { name: "Search threads" });
     await historySearch.waitFor();

@@ -471,6 +471,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     vscode.commands.registerCommand("vs3code.openSettings", (section?: string) =>
       runIdeAction("openSettings", () => agentPanels.openSettings(section)),
     ),
+    vscode.commands.registerCommand("vs3code.showUsage", () =>
+      runIdeAction("showUsage", () => agentPanels.openUsage()),
+    ),
     vscode.commands.registerCommand("vs3code.openHistory", () =>
       runIdeAction("openHistory", () => agentPanels.triggerSidebarAction("history")),
     ),

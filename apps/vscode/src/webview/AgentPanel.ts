@@ -90,6 +90,7 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
   #sidebar: (MountedSurface & { readonly view: vscode.WebviewView }) | undefined;
   #main: (MountedSurface & { readonly panel: vscode.WebviewPanel }) | undefined;
   #settings: (MountedSurface & { readonly panel: vscode.WebviewPanel }) | undefined;
+  #usage: (MountedSurface & { readonly panel: vscode.WebviewPanel }) | undefined;
 
   constructor(deps: PanelDependencies) {
     this.#deps = deps;
@@ -238,6 +239,41 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
       { retainContextWhenHidden: true },
     );
     this.#mountPanel(panel, route, "settings", undefined, true);
+  }
+
+  async openUsage(): Promise<void> {
+    this.#deps.trust.assertCanStartManagedServer();
+    await this.#deps.ensureConnected();
+    const route = "/usage";
+    if (this.#usage) {
+      this.#usage.panel.reveal(vscode.ViewColumn.Active);
+      this.#usage.navigate(route);
+      return;
+    }
+    const panel = vscode.window.createWebviewPanel(
+      settingsViewType,
+      "VS3 Code Provider Usage",
+      vscode.ViewColumn.Active,
+      { retainContextWhenHidden: true },
+    );
+    const surface = this.#mountWebview({
+      webview: panel.webview,
+      initialRoute: route,
+      presentationMode: "settings",
+      allowSettingsWrite: true,
+      isActive: () => panel.active,
+      setTitle: () => undefined,
+      registerVisibilityListener: (cb) => panel.onDidChangeViewState(cb),
+      registerDisposeListener: (cb) =>
+        panel.onDidDispose(() => {
+          if (this.#usage?.panel === panel) this.#usage = undefined;
+          cb();
+        }),
+      onHtmlError: () => {
+        void vscode.window.showErrorMessage("VS3 Code could not load Provider Usage.");
+      },
+    });
+    this.#usage = { panel, ...surface };
   }
 
   async open(location?: ThreadLocation, beside = false): Promise<void> {
@@ -615,6 +651,12 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
         case "openSettings": {
           await this.openSettings(message.section).catch((error: unknown) => {
             logger.warn("AgentPanel", `openSettings failed: ${redactor.redactUnknown(error)}`);
+          });
+          return;
+        }
+        case "openUsage": {
+          await this.openUsage().catch((error: unknown) => {
+            logger.warn("AgentPanel", `openUsage failed: ${redactor.redactUnknown(error)}`);
           });
           return;
         }

@@ -141,8 +141,12 @@ describe("VS3 Code webview boundary", () => {
     expect(PANEL_RPC_METHODS).not.toContain("vcs.createWorktree");
     expect(PANEL_RPC_METHODS).not.toContain("terminal.write");
     expect(PANEL_RPC_METHODS).not.toContain("server.updateSettings");
+    expect(PANEL_RPC_METHODS).not.toContain("server.getUsageSummary");
+    expect(PANEL_RPC_METHODS).not.toContain("server.refreshUsageRates");
     expect(PANEL_RPC_METHODS).not.toContain("projects.mutate");
     expect(SETTINGS_RPC_METHODS).toContain("projects.mutate");
+    expect(SETTINGS_RPC_METHODS).toContain("server.getUsageSummary");
+    expect(SETTINGS_RPC_METHODS).toContain("server.refreshUsageRates");
     expect(PANEL_RPC_METHODS).not.toContain("server.upsertKeybinding");
   });
 

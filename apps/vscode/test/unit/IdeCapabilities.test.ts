@@ -149,6 +149,13 @@ describe("M4 IDE path security and URI validation", () => {
     expect(
       Option.isSome(
         decodePanelMessage({
+          type: "openUsage",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Option.isSome(
+        decodePanelMessage({
           type: "copyText",
           text: "t3://thread/123",
         }),

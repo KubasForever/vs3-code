@@ -3,6 +3,7 @@ import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contract
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ArchiveIcon,
+  BarChart3Icon,
   CopyIcon,
   HistoryIcon,
   MoreHorizontalIcon,
@@ -18,7 +19,7 @@ import { memo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useQuietThreadShell } from "../../state/entities";
-import { vs3OpenSettings, vs3OpenSplit } from "../../vs3CodeBridge";
+import { vs3OpenSettings, vs3OpenSplit, vs3OpenUsage } from "../../vs3CodeBridge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -191,6 +192,10 @@ export const Vs3SidebarHeader = memo(function Vs3SidebarHeader({
               <MenuSeparator />
             </>
           ) : null}
+          <MenuItem data-vs3-menu-item="usage" onClick={() => vs3OpenUsage()}>
+            <BarChart3Icon className="size-3.5" />
+            Provider Usage
+          </MenuItem>
           <MenuItem data-vs3-menu-item="settings" onClick={() => vs3OpenSettings("general")}>
             <SettingsIcon className="size-3.5" />
             Settings

@@ -50,6 +50,9 @@ export const PanelMessage = Schema.Union([
     section: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
   }),
   Schema.Struct({
+    type: Schema.Literal("openUsage"),
+  }),
+  Schema.Struct({
     type: Schema.Literal("openSplit"),
     environmentId: EnvironmentId,
     threadId: ThreadId,

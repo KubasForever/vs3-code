@@ -11,6 +11,7 @@ import { cn } from "~/lib/utils";
 import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import type { ModelQuotaIndicator } from "./modelQuotaIndicator";
 
 export const ModelListRow = memo(function ModelListRow(props: {
   index: number;
@@ -33,6 +34,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
   unavailable?: boolean;
   jumpLabel?: string | null;
   disabledReason?: string | null;
+  quotaIndicator?: ModelQuotaIndicator | null;
   onToggleFavorite: (instanceId: ProviderInstanceId, slug: string) => void;
 }) {
   const gt = useGT();
@@ -103,6 +105,28 @@ export const ModelListRow = memo(function ModelListRow(props: {
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5">
+        {props.quotaIndicator ? (
+          <SharedTooltipTrigger
+            render={
+              <span
+                data-model-quota-indicator=""
+                className={cn(
+                  "shrink-0 rounded px-1 py-px text-3xs font-medium tabular-nums leading-none",
+                  props.quotaIndicator.isExhausted
+                    ? "bg-destructive/15 text-destructive"
+                    : props.quotaIndicator.remainingPercent <= 20
+                      ? "bg-warning/15 text-warning-foreground"
+                      : "text-muted-foreground",
+                  props.quotaIndicator.isStale && "opacity-70",
+                )}
+              >
+                {props.quotaIndicator.remainingPercent}%
+              </span>
+            }
+            label={props.quotaIndicator.tooltip}
+            align="center"
+          />
+        ) : null}
         <SharedTooltipTrigger
           render={
             <Button

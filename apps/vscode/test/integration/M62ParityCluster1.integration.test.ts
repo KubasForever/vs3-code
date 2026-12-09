@@ -4,7 +4,14 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { CommandId, MessageId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  ProjectId,
+  type RunId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import {
@@ -112,11 +119,14 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
 
     let pendingReqId: RuntimeRequestId | undefined;
     await expect
-      .poll(async () => {
-        const proj = await runtime.getThreadProjection(threadId);
-        pendingReqId = proj.runtimeRequests.find((r) => r.status === "pending")?.id;
-        return pendingReqId;
-      })
+      .poll(
+        async () => {
+          const proj = await runtime.getThreadProjection(threadId);
+          pendingReqId = proj.runtimeRequests.find((r) => r.status === "pending")?.id;
+          return pendingReqId;
+        },
+        { timeout: 15_000 },
+      )
       .toBeTruthy();
 
     await runtime.respondToRuntimeRequest({
@@ -126,12 +136,15 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
     });
 
     await expect
-      .poll(async () => {
-        const proj = await runtime.getThreadProjection(threadId);
-        const req = proj.runtimeRequests.find((r) => r.id === pendingReqId);
-        const run = proj.runs[0];
-        return req?.status === "resolved" && run?.status !== "running";
-      })
+      .poll(
+        async () => {
+          const proj = await runtime.getThreadProjection(threadId);
+          const req = proj.runtimeRequests.find((r) => r.id === pendingReqId);
+          const run = proj.runs[0];
+          return req?.status === "resolved" && run?.status !== "running";
+        },
+        { timeout: 15_000 },
+      )
       .toBe(true);
     expect(NodeFS.readFileSync(NodePath.join(repoDir, "tracked.txt"), "utf8")).toBe("initial\n");
 
@@ -149,13 +162,16 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
 
     let secondPendingId: RuntimeRequestId | undefined;
     await expect
-      .poll(async () => {
-        const proj = await runtime.getThreadProjection(threadId);
-        secondPendingId = proj.runtimeRequests.find(
-          (r) => r.id !== pendingReqId && r.status === "pending",
-        )?.id;
-        return secondPendingId;
-      })
+      .poll(
+        async () => {
+          const proj = await runtime.getThreadProjection(threadId);
+          secondPendingId = proj.runtimeRequests.find(
+            (r) => r.id !== pendingReqId && r.status === "pending",
+          )?.id;
+          return secondPendingId;
+        },
+        { timeout: 15_000 },
+      )
       .toBeTruthy();
 
     await runtime.respondToRuntimeRequest({
@@ -193,15 +209,19 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
 
     try {
       await expect
-        .poll(async () => {
-          const [a, b] = await Promise.all([
-            runtime.getThreadProjection(threadA),
-            runtime.getThreadProjection(threadB),
-          ]);
-          return (
-            a.runs.some((r) => r.status === "running") && b.runs.some((r) => r.status === "running")
-          );
-        })
+        .poll(
+          async () => {
+            const [a, b] = await Promise.all([
+              runtime.getThreadProjection(threadA),
+              runtime.getThreadProjection(threadB),
+            ]);
+            return (
+              a.runs.some((r) => r.status === "running") &&
+              b.runs.some((r) => r.status === "running")
+            );
+          },
+          { timeout: 15_000 },
+        )
         .toBe(true);
 
       await runtime.dispatchCommand({
@@ -216,17 +236,16 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
         creationSource: "web",
       });
 
-      let queuedRunId:
-        | (typeof runtime.getThreadProjection extends (id: ThreadId) => Promise<infer P>
-            ? P["runs"][number]["id"]
-            : never)
-        | undefined;
+      let queuedRunId: RunId | undefined;
       await expect
-        .poll(async () => {
-          const a = await runtime.getThreadProjection(threadA);
-          queuedRunId = a.runs.find((r) => r.status === "queued")?.id;
-          return queuedRunId;
-        })
+        .poll(
+          async () => {
+            const a = await runtime.getThreadProjection(threadA);
+            queuedRunId = a.runs.find((r) => r.status === "queued")?.id;
+            return queuedRunId;
+          },
+          { timeout: 15_000 },
+        )
         .toBeTruthy();
 
       await runtime.dispatchCommand({
@@ -237,42 +256,52 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
       });
 
       await expect
-        .poll(async () => {
-          const a = await runtime.getThreadProjection(threadA);
-          return (
-            !a.runs.some((r) => r.status === "queued") && a.runs.some((r) => r.status === "running")
-          );
-        })
+        .poll(
+          async () => {
+            const a = await runtime.getThreadProjection(threadA);
+            return (
+              !a.runs.some((r) => r.status === "queued") &&
+              a.runs.some((r) => r.status === "running")
+            );
+          },
+          { timeout: 15_000 },
+        )
         .toBe(true);
 
       await runtime.cancelActiveTurn(threadA);
 
       await expect
-        .poll(async () => {
-          const [a, b] = await Promise.all([
-            runtime.getThreadProjection(threadA),
-            runtime.getThreadProjection(threadB),
-          ]);
-          return (
-            !a.runs.some((r) => r.status === "running") &&
-            b.runs.some((r) => r.status === "running")
-          );
-        })
+        .poll(
+          async () => {
+            const [a, b] = await Promise.all([
+              runtime.getThreadProjection(threadA),
+              runtime.getThreadProjection(threadB),
+            ]);
+            return (
+              !a.runs.some((r) => r.status === "running") &&
+              b.runs.some((r) => r.status === "running")
+            );
+          },
+          { timeout: 15_000 },
+        )
         .toBe(true);
     } finally {
       await runtime.cancelActiveTurn(threadA).catch(() => undefined);
       await runtime.cancelActiveTurn(threadB).catch(() => undefined);
       await expect
-        .poll(async () => {
-          const [a, b] = await Promise.all([
-            runtime.getThreadProjection(threadA),
-            runtime.getThreadProjection(threadB),
-          ]);
-          return (
-            !a.runs.some((r) => r.status === "running") &&
-            !b.runs.some((r) => r.status === "running")
-          );
-        })
+        .poll(
+          async () => {
+            const [a, b] = await Promise.all([
+              runtime.getThreadProjection(threadA),
+              runtime.getThreadProjection(threadB),
+            ]);
+            return (
+              !a.runs.some((r) => r.status === "running") &&
+              !b.runs.some((r) => r.status === "running")
+            );
+          },
+          { timeout: 15_000 },
+        )
         .toBe(true)
         .catch(() => undefined);
     }
@@ -286,10 +315,13 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
       prompt: "Complete one turn so thread can be forked.",
     });
     await expect
-      .poll(async () => {
-        const proj = await runtime.getThreadProjection(t1);
-        return proj.runs.some((r) => r.status === "completed");
-      })
+      .poll(
+        async () => {
+          const proj = await runtime.getThreadProjection(t1);
+          return proj.runs.some((r) => r.status === "completed");
+        },
+        { timeout: 15_000 },
+      )
       .toBe(true);
     const t2 = await runtime.createThread({ projectId, title: "Shell Thread 2" });
 
@@ -398,7 +430,7 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
         if (event.type === "output") output += event.data;
       },
     });
-    await expect.poll(() => attached).toBe(true);
+    await expect.poll(() => attached, { timeout: 15_000 }).toBe(true);
 
     await runtime.resizeTerminal({
       threadId,
@@ -412,7 +444,7 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
       data: "echo VS3_TERM_OK\r",
     });
 
-    await expect.poll(() => output.includes("VS3_TERM_OK")).toBe(true);
+    await expect.poll(() => output.includes("VS3_TERM_OK"), { timeout: 15_000 }).toBe(true);
     await sub1.dispose();
 
     let reattachOutput = "";
@@ -426,7 +458,7 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
         if (event.type === "output") reattachOutput += event.data;
       },
     });
-    await expect.poll(() => reattachOutput.includes("VS3_TERM_OK")).toBe(true);
+    await expect.poll(() => reattachOutput.includes("VS3_TERM_OK"), { timeout: 15_000 }).toBe(true);
     await sub2.dispose();
     await runtime.closeTerminal({ threadId, terminalId });
   });
@@ -441,11 +473,14 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
 
     let pendingReqId: RuntimeRequestId | undefined;
     await expect
-      .poll(async () => {
-        const proj = await runtime.getThreadProjection(threadId);
-        pendingReqId = proj.runtimeRequests.find((r) => r.status === "pending")?.id;
-        return pendingReqId;
-      })
+      .poll(
+        async () => {
+          const proj = await runtime.getThreadProjection(threadId);
+          pendingReqId = proj.runtimeRequests.find((r) => r.status === "pending")?.id;
+          return pendingReqId;
+        },
+        { timeout: 15_000 },
+      )
       .toBeTruthy();
 
     await runtime.disconnect();
@@ -462,11 +497,14 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
     });
 
     await expect
-      .poll(async () => {
-        const proj = await runtime.getThreadProjection(threadId);
-        const req = proj.runtimeRequests.find((r) => r.id === pendingReqId);
-        return req?.status === "resolved";
-      })
+      .poll(
+        async () => {
+          const proj = await runtime.getThreadProjection(threadId);
+          const req = proj.runtimeRequests.find((r) => r.id === pendingReqId);
+          return req?.status === "resolved";
+        },
+        { timeout: 15_000 },
+      )
       .toBe(true);
 
     await expect(

@@ -274,6 +274,7 @@ history.replaceState(null, "", "#" + route);
     __vs3CodeBridge?: {
       presentationMode: PresentationMode;
       openSettings: (section?: string) => void;
+      openUsage: () => void;
       openSplit: (
         environmentId: ExecutionEnvironmentDescriptor["environmentId"],
         threadId: ThreadId,
@@ -295,6 +296,9 @@ history.replaceState(null, "", "#" + route);
       type: "openSettings",
       ...(section ? { section } : {}),
     });
+  },
+  openUsage() {
+    postToHost({ type: "openUsage" });
   },
   openSplit(environmentId, threadId) {
     postToHost({

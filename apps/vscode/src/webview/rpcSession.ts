@@ -300,11 +300,14 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
     [WS.serverRefreshProviders]: ({
       instanceId,
       cwd,
+      fresh,
+      limitsOnly,
       machineCatalog,
       refreshModels,
       modelCatalogOnly,
       workspaceSnapshotsOnDemand,
       providerCatalogsOnDemand,
+      usageLimitsCommand,
     }) =>
       cwd !== undefined && !policy.permitsWorkspacePath(cwd)
         ? denied()
@@ -312,13 +315,20 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
             client[WS.serverRefreshProviders]({
               instanceId,
               cwd,
+              fresh,
+              limitsOnly,
               machineCatalog,
               ...(canManageProviders() ? { refreshModels } : {}),
               modelCatalogOnly,
               workspaceSnapshotsOnDemand,
               providerCatalogsOnDemand,
+              usageLimitsCommand,
             }),
           ),
+    [WS.serverGetUsageSummary]: (input) =>
+      canManageProviders() ? hostEffect(client[WS.serverGetUsageSummary](input)) : denied(),
+    [WS.serverRefreshUsageRates]: (input) =>
+      canManageProviders() ? hostEffect(client[WS.serverRefreshUsageRates](input)) : denied(),
     [ORCH.subscribeShell]: ({ requestCompletionMarker }) =>
       hostStream(
         client[ORCH.subscribeShell](

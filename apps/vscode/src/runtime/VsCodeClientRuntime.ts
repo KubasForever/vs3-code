@@ -19,6 +19,7 @@ import {
   type CheckpointScopeId,
   CommandId,
   MessageId,
+  type OrchestrationV2Command,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
