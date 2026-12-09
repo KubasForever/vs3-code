@@ -16,6 +16,7 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
+  WS_METHODS,
 } from "@t3tools/contracts";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -33,6 +34,7 @@ import {
   panelScopes,
   panelSettingsScopes,
   PANEL_RPC_METHODS,
+  PROVIDER_SETUP_RPC_METHODS,
   panelDescriptor,
   projectMutationScopes,
   publicSettings,
@@ -151,6 +153,37 @@ describe("VS3 Code webview boundary", () => {
     expect(clientRpcRequiredScopes("server.updateProvider", undefined)).toEqual([
       AuthProvidersManageScope,
     ]);
+    for (const tag of PROVIDER_SETUP_RPC_METHODS) {
+      expect(SETTINGS_RPC_METHODS).toContain(tag);
+      expect(PANEL_RPC_METHODS).not.toContain(tag);
+    }
+    const providerCommandTags = [
+      WS_METHODS.serverUpdateProvider,
+      WS_METHODS.serverCheckSecretSource,
+      WS_METHODS.providerAuthStart,
+      WS_METHODS.providerAuthRespond,
+      WS_METHODS.providerAuthComplete,
+      WS_METHODS.providerAuthCancel,
+      WS_METHODS.providerAuthLogout,
+      WS_METHODS.providerAuthRemoveMethod,
+      WS_METHODS.providerInstallStart,
+      WS_METHODS.providerInstallCancel,
+      WS_METHODS.providerInstallRemove,
+      WS_METHODS.chatGptReconnectProfile,
+      WS_METHODS.chatGptImportProfile,
+      WS_METHODS.serverPrepareAcpRegistryAgent,
+      WS_METHODS.serverUninstallAcpRegistryManagedBinary,
+      WS_METHODS.serverAcceptAcpRegistryUrlAuth,
+      WS_METHODS.serverImportAcpRegistrySession,
+      WS_METHODS.serverDeleteAcpRegistrySession,
+      WS_METHODS.serverSetAcpRegistryProvider,
+      WS_METHODS.serverDisableAcpRegistryProvider,
+      WS_METHODS.serverLogoutAcpRegistry,
+    ];
+    for (const tag of providerCommandTags) {
+      expect(SETTINGS_RPC_METHODS).toContain(tag);
+      expect(clientRpcRequiredScopes(tag, undefined).length).toBeGreaterThan(0);
+    }
     expect(SETTINGS_RPC_METHODS).toContain("server.getUsageSummary");
     expect(SETTINGS_RPC_METHODS).toContain("server.refreshUsageRates");
     expect(PANEL_RPC_METHODS).not.toContain("server.upsertKeybinding");

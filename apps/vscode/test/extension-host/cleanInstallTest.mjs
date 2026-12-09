@@ -1003,6 +1003,29 @@ try {
       0,
     );
     await screenshot(session1.page, "09-provider-settings");
+    const selectCodexBtn = settingsFrame.getByRole("button", { name: /^Select Codex$/i }).first();
+    if (await selectCodexBtn.isVisible().catch(() => false)) {
+      await selectCodexBtn.click();
+      await new Promise((r) => setTimeout(r, 1_500));
+      NodeAssert.equal(
+        await settingsFrame
+          .getByText(/This operation is unavailable in this VS3 Code panel/i)
+          .count(),
+        0,
+        "Expected Codex Settings to have zero 'unavailable in this VS3 Code panel' errors",
+      );
+      NodeAssert.equal(
+        await settingsFrame.getByRole("button", { name: /Retry setup status/i }).count(),
+        0,
+        "Expected Codex Runtime setup status to resolve without 'Retry setup status'",
+      );
+      NodeAssert.equal(
+        await settingsFrame.getByText(/Checking Codex\./i).count(),
+        0,
+        "Expected Codex Runtime not to remain stuck in 'Checking Codex.'",
+      );
+      await screenshot(session1.page, "codex-settings");
+    }
     // The pinned first-class driver is normally disabled until the owner enables it.
     await settingsFrame
       .getByRole("button", { name: /Add provider/i })

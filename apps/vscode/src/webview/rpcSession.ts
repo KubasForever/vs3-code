@@ -178,8 +178,6 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
         denied,
       ),
     );
-  const verifyAntigravity = (instanceId: ProviderInstanceId) =>
-    verifyProviderInstance(instanceId, "antigravity");
 
   const authorization = Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) =>
     Effect.suspend(() => {
@@ -495,12 +493,12 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
     },
     [WS.providerAuthSubscribe]: (query) =>
       Stream.unwrap(
-        verifyAntigravity(query.instanceId).pipe(
+        verifyProviderInstance(query.instanceId).pipe(
           Effect.as(hostStream(client[WS.providerAuthSubscribe](query))),
         ),
       ),
     [WS.providerAuthStart]: ({ instanceId, methodId }) =>
-      verifyAntigravity(instanceId).pipe(
+      verifyProviderInstance(instanceId).pipe(
         Effect.andThen(
           hostEffect(
             client[WS.providerAuthStart]({
@@ -514,34 +512,97 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
     [WS.providerAuthRespond]: (query) =>
       query.response.type === "terminal"
         ? denied()
-        : verifyAntigravity(query.instanceId).pipe(
+        : verifyProviderInstance(query.instanceId).pipe(
             Effect.andThen(hostEffect(client[WS.providerAuthRespond](query))),
           ),
+    [WS.providerAuthComplete]: (query) =>
+      verifyProviderInstance(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.providerAuthComplete](query))),
+      ),
     [WS.providerAuthCancel]: (query) =>
-      verifyAntigravity(query.instanceId).pipe(
+      verifyProviderInstance(query.instanceId).pipe(
         Effect.andThen(hostEffect(client[WS.providerAuthCancel](query))),
       ),
     [WS.providerAuthLogout]: (query) =>
-      verifyAntigravity(query.instanceId).pipe(
+      verifyProviderInstance(query.instanceId).pipe(
         Effect.andThen(hostEffect(client[WS.providerAuthLogout](query))),
+      ),
+    [WS.providerAuthRemoveMethod]: (query) =>
+      verifyProviderInstance(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.providerAuthRemoveMethod](query))),
       ),
     [WS.providerInstallSubscribe]: (query) =>
       Stream.unwrap(
-        verifyAntigravity(query.instanceId).pipe(
+        verifyProviderInstance(query.instanceId).pipe(
           Effect.as(hostStream(client[WS.providerInstallSubscribe](query))),
         ),
       ),
     [WS.providerInstallStart]: (query) =>
-      verifyAntigravity(query.instanceId).pipe(
+      verifyProviderInstance(query.instanceId).pipe(
         Effect.andThen(hostEffect(client[WS.providerInstallStart](query))),
       ),
     [WS.providerInstallCancel]: (query) =>
-      verifyAntigravity(query.instanceId).pipe(
+      verifyProviderInstance(query.instanceId).pipe(
         Effect.andThen(hostEffect(client[WS.providerInstallCancel](query))),
       ),
     [WS.providerInstallRemove]: (query) =>
-      verifyAntigravity(query.instanceId).pipe(
+      verifyProviderInstance(query.instanceId).pipe(
         Effect.andThen(hostEffect(client[WS.providerInstallRemove](query))),
+      ),
+    [WS.chatGptReconnectProfile]: (query) =>
+      verifyProviderInstance(query.instanceId, "codex").pipe(
+        Effect.andThen(hostEffect(client[WS.chatGptReconnectProfile](query))),
+      ),
+    [WS.chatGptImportProfile]: (query) =>
+      verifyProviderInstance(query.instanceId, "codex").pipe(
+        Effect.andThen(hostEffect(client[WS.chatGptImportProfile](query))),
+      ),
+    [WS.chatGptHandoffSubscribe]: (query) => hostStream(client[WS.chatGptHandoffSubscribe](query)),
+    [WS.serverCheckSecretSource]: (query) => hostEffect(client[WS.serverCheckSecretSource](query)),
+    [WS.serverSearchAcpRegistry]: (query) => hostEffect(client[WS.serverSearchAcpRegistry](query)),
+    [WS.serverPrepareAcpRegistryAgent]: (query) =>
+      hostEffect(client[WS.serverPrepareAcpRegistryAgent](query)),
+    [WS.serverUninstallAcpRegistryManagedBinary]: (query) =>
+      hostEffect(client[WS.serverUninstallAcpRegistryManagedBinary](query)),
+    [WS.serverAcceptAcpRegistryUrlAuth]: (query) =>
+      verifyProviderInstance(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.serverAcceptAcpRegistryUrlAuth](query))),
+      ),
+    [WS.serverListAcpRegistrySessions]: (query) =>
+      policy.permitsProject(query.projectId)
+        ? verifyProviderInstance(query.instanceId).pipe(
+            Effect.andThen(hostEffect(client[WS.serverListAcpRegistrySessions](query))),
+          )
+        : denied(),
+    [WS.serverImportAcpRegistrySession]: (query) =>
+      policy.permitsProject(query.projectId)
+        ? verifyProviderInstance(query.instanceId).pipe(
+            Effect.andThen(hostEffect(client[WS.serverImportAcpRegistrySession](query))),
+          )
+        : denied(),
+    [WS.serverDeleteAcpRegistrySession]: (query) =>
+      policy.permitsProject(query.projectId)
+        ? verifyProviderInstance(query.instanceId).pipe(
+            Effect.andThen(hostEffect(client[WS.serverDeleteAcpRegistrySession](query))),
+          )
+        : denied(),
+    [WS.serverListAcpRegistryProviders]: (query) =>
+      policy.permitsProject(query.projectId)
+        ? verifyProviderInstance(query.instanceId).pipe(
+            Effect.andThen(hostEffect(client[WS.serverListAcpRegistryProviders](query))),
+          )
+        : denied(),
+    [WS.serverSetAcpRegistryProvider]: (query) =>
+      verifyProviderInstance(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.serverSetAcpRegistryProvider](query))),
+      ),
+    [WS.serverDisableAcpRegistryProvider]: (query) =>
+      verifyProviderInstance(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.serverDisableAcpRegistryProvider](query))),
+      ),
+    [WS.serverLogoutAcpRegistry]: (query) =>
+      verifyProviderInstance(query.instanceId).pipe(
+        Effect.andThen(hostEffect(client[WS.serverLogoutAcpRegistry](query))),
       ),
     [WS.serverUpdateProvider]: (input) =>
       verifyProviderInstance(input.instanceId, input.provider).pipe(
