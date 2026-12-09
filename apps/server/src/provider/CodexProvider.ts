@@ -1255,6 +1255,12 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
   }
 
   if (Option.isNone(probeResult.success)) {
+    const version = yield* probeCodexCliVersion({
+      binaryPath: codexSettings.binaryPath,
+      homePath: codexSettings.homePath,
+      cwd: process.cwd(),
+      environment: resolvedEnvironment,
+    });
     return buildServerProvider({
       presentation: CODEX_PRESENTATION,
       enabled: codexSettings.enabled,
@@ -1263,7 +1269,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
       skills: [],
       probe: {
         installed: true,
-        version: null,
+        version,
         status: "error",
         auth: { status: "unknown" },
         message: "Timed out while checking Codex app-server provider status.",

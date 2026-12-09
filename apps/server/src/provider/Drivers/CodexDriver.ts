@@ -134,7 +134,7 @@ function withCodexNativeLatestVersion(
       Effect.flatMap((response) => response.json),
       Effect.flatMap(Schema.decodeUnknownEffect(CodexNativeRelease)),
       Effect.map((release) => /^rust-v(\d+\.\d+\.\d+)$/.exec(release.tag_name)?.[1] ?? null),
-      Effect.timeoutOption("4 seconds"),
+      Effect.timeoutOption("8 seconds"),
       Effect.map(Option.getOrNull),
       Effect.orElseSucceed(() => null),
     ),

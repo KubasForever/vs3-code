@@ -165,17 +165,21 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
   };
   const canManageProviders = () => scopes().includes(AuthProvidersManageScope);
   const readSettings = () => client[WS.serverGetSettings]({}).pipe(Effect.catch(() => denied()));
-  const verifyAntigravity = (instanceId: ProviderInstanceId) =>
+  const verifyProviderInstance = (instanceId: ProviderInstanceId | undefined, driver?: string) =>
     hostEffect(client[WS.serverGetConfig]({})).pipe(
       Effect.catch(() => denied()),
       Effect.filterOrElse(
         (config) =>
           config.providers.some(
-            (provider) => provider.instanceId === instanceId && provider.driver === "antigravity",
+            (provider) =>
+              (instanceId === undefined || provider.instanceId === instanceId) &&
+              (driver === undefined || provider.driver === driver),
           ),
         denied,
       ),
     );
+  const verifyAntigravity = (instanceId: ProviderInstanceId) =>
+    verifyProviderInstance(instanceId, "antigravity");
 
   const authorization = Layer.succeed(RpcScopeAuthorization)((effect, { rpc, payload }) =>
     Effect.suspend(() => {
@@ -538,6 +542,10 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
     [WS.providerInstallRemove]: (query) =>
       verifyAntigravity(query.instanceId).pipe(
         Effect.andThen(hostEffect(client[WS.providerInstallRemove](query))),
+      ),
+    [WS.serverUpdateProvider]: (input) =>
+      verifyProviderInstance(input.instanceId, input.provider).pipe(
+        Effect.andThen(hostEffect(client[WS.serverUpdateProvider](input))),
       ),
   });
 
