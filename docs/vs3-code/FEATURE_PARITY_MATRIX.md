@@ -6,14 +6,14 @@ The relevant denominator includes verified, partial, missing, unverified, and se
 
 ## Measured coverage
 
-The matrix inventories **82** feature rows, of which **70** are in the approved relevant scope. Verified parity is **34/70 (48.6%)**, up from the frozen 28/70 (40.0%) recorded in the [completion ledger](M6_2_1_COMPLETION_LEDGER.md).
+The matrix inventories **82** feature rows, of which **70** are in the approved relevant scope. Verified parity is **49/70 (70.0%)**, up from 34/70 (48.6%) in M6.2.1 and 28/70 (40.0%) at freeze.
 
 | Classification             | Count |
 | -------------------------- | ----: |
-| `VERIFIED_SUPPORTED`       |    34 |
-| `PARTIALLY_SUPPORTED`      |    27 |
+| `VERIFIED_SUPPORTED`       |    49 |
+| `PARTIALLY_SUPPORTED`      |    15 |
 | `NOT_IMPLEMENTED`          |     0 |
-| `IMPLEMENTED_NOT_VERIFIED` |     6 |
+| `IMPLEMENTED_NOT_VERIFIED` |     3 |
 | `REPLACED_BY_VSCODE`       |     3 |
 | `INTENTIONALLY_EXCLUDED`   |     6 |
 | `DEFERRED_PLATFORM`        |     2 |

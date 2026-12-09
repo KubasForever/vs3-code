@@ -48,6 +48,51 @@ const initialized = new Promise<Initialization>((resolve) => {
 });
 const sockets = new Map<number, PanelSocket>();
 let nextSocketId = 0;
+let nextAssetRequestId = 0;
+const pendingAssetRequests = new Map<
+  string,
+  (res: { status: number; contentType: string | null; bodyBase64: string }) => void
+>();
+const assetBlobCache = new Map<string, string>();
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+  if (!base64) return new Uint8Array(0);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function sendAssetHttpRequest(input: {
+  method: "GET" | "HEAD" | "POST";
+  path: string;
+  contentType?: string;
+  bodyBase64?: string;
+}): Promise<{ status: number; contentType: string | null; bodyBase64: string }> {
+  const requestId = `asset-${++nextAssetRequestId}`;
+  return new Promise((resolve) => {
+    pendingAssetRequests.set(requestId, resolve);
+    postToHost({
+      type: "assetHttpRequest",
+      requestId,
+      method: input.method,
+      path: input.path,
+      ...(input.contentType ? { contentType: input.contentType } : {}),
+      ...(input.bodyBase64 ? { bodyBase64: input.bodyBase64 } : {}),
+    });
+  });
+}
 
 class PanelSocket extends EventTarget {
   readonly id = ++nextSocketId;
@@ -100,6 +145,18 @@ Object.assign(PanelSocket, WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOS
 window.addEventListener("message", (event: MessageEvent) => {
   if (!event.isTrusted || event.origin !== location.origin) return;
   const message = event.data;
+  if (message.type === "assetHttpResponse" && typeof message.requestId === "string") {
+    const resolve = pendingAssetRequests.get(message.requestId);
+    if (resolve) {
+      pendingAssetRequests.delete(message.requestId);
+      resolve({
+        status: message.status,
+        contentType: message.contentType ?? null,
+        bodyBase64: message.bodyBase64 ?? "",
+      });
+    }
+    return;
+  }
   if (message.type === "navigate") {
     window.location.hash = message.route;
     return;
@@ -294,16 +351,200 @@ function reportRoute() {
 window.fetch = async (input, init) => {
   const request = new Request(input, init);
   const target = new URL(request.url);
-  if (request.method === "GET" && target.origin === transportOrigin.origin) {
-    switch (target.pathname) {
-      case "/.well-known/t3/environment":
-        return Response.json(bootstrap.descriptor);
-      case "/api/auth/session":
-        return Response.json(bootstrap.session);
+  if (target.origin === transportOrigin.origin) {
+    if (request.method === "GET") {
+      switch (target.pathname) {
+        case "/.well-known/t3/environment":
+          return Response.json(bootstrap.descriptor);
+        case "/api/auth/session":
+          return Response.json(bootstrap.session);
+      }
+    }
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      (target.pathname.startsWith("/attachments/") ||
+        target.pathname.startsWith("/api/attachments/"))
+    ) {
+      const res = await sendAssetHttpRequest({
+        method: request.method,
+        path: `${target.pathname}${target.search}`,
+      });
+      return new Response(request.method === "HEAD" ? null : base64ToBytes(res.bodyBase64), {
+        status: res.status,
+        headers: res.contentType ? { "Content-Type": res.contentType } : undefined,
+      });
     }
   }
   return new Response(null, { status: 501 });
 };
+
+const NativeXMLHttpRequest = window.XMLHttpRequest;
+class PanelXMLHttpRequest extends EventTarget {
+  #method = "GET";
+  #url = "";
+  #headers: Record<string, string> = {};
+  #native: XMLHttpRequest | null = null;
+  status = 0;
+  readyState = 0;
+  responseText = "";
+  timeout = 0;
+  readonly upload = new EventTarget();
+
+  open(method: string, url: string, async = true) {
+    this.#method = method.toUpperCase();
+    this.#url = url;
+    try {
+      const target = new URL(url, location.href);
+      if (
+        target.origin === transportOrigin.origin &&
+        this.#method === "POST" &&
+        target.pathname.startsWith("/api/attachments/upload/")
+      ) {
+        this.readyState = 1;
+        return;
+      }
+    } catch {
+      // Fallback to native XHR
+    }
+    this.#native = new NativeXMLHttpRequest();
+    this.#native.open(method, url, async);
+  }
+
+  setRequestHeader(name: string, value: string) {
+    if (this.#native) {
+      this.#native.setRequestHeader(name, value);
+    } else {
+      this.#headers[name.toLowerCase()] = value;
+    }
+  }
+
+  abort() {
+    if (this.#native) {
+      this.#native.abort();
+    } else {
+      this.dispatchEvent(new ProgressEvent("abort"));
+    }
+  }
+
+  send(body?: Document | XMLHttpRequestBodyInit | null) {
+    if (this.#native) {
+      this.#native.timeout = this.timeout;
+      this.#native.onload = () => {
+        this.status = this.#native!.status;
+        this.readyState = this.#native!.readyState;
+        this.responseText = this.#native!.responseText;
+        this.dispatchEvent(new ProgressEvent("load"));
+      };
+      this.#native.onerror = () => this.dispatchEvent(new ProgressEvent("error"));
+      this.#native.ontimeout = () => this.dispatchEvent(new ProgressEvent("timeout"));
+      this.#native.onabort = () => this.dispatchEvent(new ProgressEvent("abort"));
+      this.#native.send(body);
+      return;
+    }
+    const target = new URL(this.#url, location.href);
+    void (async () => {
+      try {
+        let bytes: Uint8Array;
+        if (body instanceof Blob) {
+          bytes = new Uint8Array(await body.arrayBuffer());
+        } else if (body instanceof ArrayBuffer) {
+          bytes = new Uint8Array(body);
+        } else if (ArrayBuffer.isView(body)) {
+          bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+        } else if (typeof body === "string") {
+          bytes = new TextEncoder().encode(body);
+        } else {
+          bytes = new Uint8Array(0);
+        }
+        const res = await sendAssetHttpRequest({
+          method: "POST",
+          path: `${target.pathname}${target.search}`,
+          ...(this.#headers["content-type"] ? { contentType: this.#headers["content-type"] } : {}),
+          bodyBase64: bytesToBase64(bytes),
+        });
+        this.status = res.status;
+        this.readyState = 4;
+        this.dispatchEvent(new ProgressEvent("load"));
+      } catch {
+        this.dispatchEvent(new ProgressEvent("error"));
+      }
+    })();
+  }
+}
+window.XMLHttpRequest = PanelXMLHttpRequest as unknown as typeof XMLHttpRequest;
+
+const originalWriteText = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+if (navigator.clipboard) {
+  Object.defineProperty(navigator.clipboard, "writeText", {
+    configurable: true,
+    value: async (text: string) => {
+      try {
+        if (originalWriteText) {
+          await originalWriteText(text);
+          return;
+        }
+      } catch {
+        // Fallback to host clipboard when webview document lacks focus/permission.
+      }
+      postToHost({ type: "copyText", text });
+    },
+  });
+}
+
+function rewriteAttachmentImage(img: HTMLImageElement) {
+  const raw = img.getAttribute("src");
+  if (!raw || raw.startsWith("blob:") || raw.startsWith("data:")) return;
+  let target: URL;
+  try {
+    target = new URL(raw, location.href);
+  } catch {
+    return;
+  }
+  if (
+    target.origin !== transportOrigin.origin ||
+    (!target.pathname.startsWith("/attachments/") &&
+      !target.pathname.startsWith("/api/attachments/"))
+  ) {
+    return;
+  }
+  const cacheKey = `${target.pathname}${target.search}`;
+  const cached = assetBlobCache.get(cacheKey);
+  if (cached) {
+    if (img.src !== cached) img.src = cached;
+    return;
+  }
+  void sendAssetHttpRequest({ method: "GET", path: cacheKey }).then((res) => {
+    if (res.status < 200 || res.status >= 300 || !res.bodyBase64) return;
+    const blob = new Blob([base64ToBytes(res.bodyBase64)], {
+      type: res.contentType ?? "application/octet-stream",
+    });
+    const blobUrl = URL.createObjectURL(blob);
+    assetBlobCache.set(cacheKey, blobUrl);
+    img.src = blobUrl;
+  });
+}
+
+new MutationObserver((mutations) => {
+  for (const mutation of mutations) {
+    if (mutation.type === "attributes" && mutation.target instanceof HTMLImageElement) {
+      rewriteAttachmentImage(mutation.target);
+    }
+    for (const node of mutation.addedNodes) {
+      if (node instanceof HTMLImageElement) {
+        rewriteAttachmentImage(node);
+      } else if (node instanceof Element) {
+        for (const img of node.querySelectorAll("img")) {
+          rewriteAttachmentImage(img);
+        }
+      }
+    }
+  }
+}).observe(document.documentElement, {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: ["src"],
+});
 window.WebSocket = PanelSocket as unknown as typeof WebSocket;
 
 const { router, startup } = await import("../../web/src/main.tsx");
@@ -358,17 +599,18 @@ window.addEventListener("message", (event: MessageEvent) => {
         fenceLanguage: "snippet",
       });
     } else {
+      const hasUnsavedText = Boolean(item.isDirty && item.text !== undefined);
       store.addReviewComment(threadRef, {
         id,
         sectionId: "vscode-file",
         sectionTitle: `${item.relativePath}${dirtyTag}`,
         filePath: item.relativePath,
         startIndex: 1,
-        endIndex: 1,
+        endIndex: hasUnsavedText ? item.text!.split("\n").length : 1,
         rangeLabel: item.isDirty ? "unsaved buffer" : "file",
         text: "",
-        diff: `@${item.relativePath}`,
-        fenceLanguage: "path",
+        diff: hasUnsavedText ? item.text! : `@${item.relativePath}`,
+        fenceLanguage: hasUnsavedText ? "text" : "path",
       });
     }
   }

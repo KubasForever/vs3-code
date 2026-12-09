@@ -277,6 +277,26 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
             })),
           )
         : denied(),
+    [WS.attachmentsCreateUploadUrl]: (input) =>
+      hostEffect(client[WS.attachmentsCreateUploadUrl](input)),
+    [WS.attachmentsDelete]: (input) => hostEffect(client[WS.attachmentsDelete](input)),
+    [WS.assetsPersistChatAttachments]: (input) =>
+      verifyThread(input.threadId).pipe(
+        Effect.andThen(hostEffect(client[WS.assetsPersistChatAttachments](input))),
+      ),
+    [WS.assetsCreateUrl]: (input) => {
+      const resource = input.resource;
+      if (resource._tag === "attachment" || resource._tag === "tool-output-image") {
+        return hostEffect(client[WS.assetsCreateUrl](input));
+      }
+      if (
+        (resource._tag === "draft-workspace-file" || resource._tag === "project-favicon") &&
+        policy.permitsWorkspacePath(resource.cwd)
+      ) {
+        return hostEffect(client[WS.assetsCreateUrl](input));
+      }
+      return denied();
+    },
     [WS.serverRefreshProviders]: ({
       instanceId,
       cwd,

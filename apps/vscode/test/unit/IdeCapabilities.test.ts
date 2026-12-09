@@ -146,5 +146,35 @@ describe("M4 IDE path security and URI validation", () => {
         }),
       ),
     ).toBe(true);
+    expect(
+      Option.isSome(
+        decodePanelMessage({
+          type: "copyText",
+          text: "t3://thread/123",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Option.isSome(
+        decodePanelMessage({
+          type: "assetHttpRequest",
+          requestId: "asset-1",
+          method: "POST",
+          path: "/api/attachments/upload/att-1",
+          contentType: "image/png",
+          bodyBase64: "iVBORw0KGgo=",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      Option.isNone(
+        decodePanelMessage({
+          type: "assetHttpRequest",
+          requestId: "asset-2",
+          method: "DELETE",
+          path: "/attachments/att-1",
+        }),
+      ),
+    ).toBe(true);
   });
 });

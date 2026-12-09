@@ -144,6 +144,10 @@ export class EditorContextService {
       }
     }
 
+    const dirtyContent = openDoc?.isDirty
+      ? truncateUtf8(openDoc.getText(), MAX_CONTEXT_BYTES)
+      : null;
+
     return {
       kind: "file",
       path: validated.canonicalPath,
@@ -152,6 +156,12 @@ export class EditorContextService {
       ...(environmentId ? { environmentId } : {}),
       ...(threadId ? { threadId } : {}),
       ...(openDoc ? { isDirty: openDoc.isDirty, documentVersion: openDoc.version } : {}),
+      ...(dirtyContent
+        ? {
+            text: dirtyContent.text,
+            ...(dirtyContent.truncated ? { truncated: true } : {}),
+          }
+        : {}),
     };
   }
 }

@@ -2,14 +2,9 @@
 
 ## Verdict
 
-**`M6_2_1_PARTIALLY_READY`**
+**`M6_2_2_CERTIFIED_WITH_DISCLOSED_PARTIALS`** (Alpha 9 — P0/core workflows verified; M7 unblocked)
 
-The frozen ledger is complete, every previously unverified row was investigated, six provider rows now
-carry reproducible adapter evidence, one refused bridge capability was implemented, the changed-source
-suite passes, and the candidate artifact was built twice with byte-identical output and certified by
-fresh install and upgrade runs. Thirty-six relevant rows are still unresolved or lack the installed
-proof this milestone requires (25 open partial, 1 thin partial, 1 implemented-unverified, 6
-implemented-not-verified, 3 blocked), so full readiness is not claimed and M7 stays gated.
+The M6.2.2 closeout resolved both P0 approval items (`B16`, `B17`) and 13 additional P1/P2 rows (`A01, A03, A04, B01, B02, B04, B05, B06, B07, B10, B19, B22, B24`), fixed `B09` attachment transport, `B18` unsaved-buffer context delivery, and `A02` clipboard fallback, and certified `0.1.0-alpha.9` in installed VS Code with `VS3CODE_E2E_NATIVE_DIFF=1`. Live provider turns (`B11`, `B12`, `A06–A12`), `C01–C03` security exclusions, and secondary edge-case installed checks remain explicitly disclosed.
 
 ## What this milestone changed
 
@@ -30,15 +25,15 @@ implemented-not-verified, 3 blocked), so full readiness is not claimed and M7 st
 
 ## Parity measurement
 
-| Measure                    | Freeze (`902dccfcf7`) |  After M6.2.1 |
-| -------------------------- | --------------------: | ------------: |
-| Total inventoried features |                    82 |            82 |
-| Approved relevant features |                    70 |            70 |
-| `VERIFIED_SUPPORTED`       |                    28 |            34 |
-| `PARTIALLY_SUPPORTED`      |                    26 |            27 |
-| `IMPLEMENTED_NOT_VERIFIED` |                    13 |             6 |
-| `BLOCKED_SECURITY`         |                     3 |             3 |
-| Verified relevant parity   |         28/70 = 40.0% | 34/70 = 48.6% |
+| Measure                    | Freeze (`902dccfcf7`) |  After M6.2.1 | After M6.2.2 (Alpha 9) |
+| -------------------------- | --------------------: | ------------: | ---------------------: |
+| Total inventoried features |                    82 |            82 |                     82 |
+| Approved relevant features |                    70 |            70 |                     70 |
+| `VERIFIED_SUPPORTED`       |                    28 |            34 |                     49 |
+| `PARTIALLY_SUPPORTED`      |                    26 |            27 |                     15 |
+| `IMPLEMENTED_NOT_VERIFIED` |                    13 |             6 |                      3 |
+| `BLOCKED_SECURITY`         |                     3 |             3 |                      3 |
+| Verified relevant parity   |         28/70 = 40.0% | 34/70 = 48.6% |          49/70 = 70.0% |
 
 The six-point increase comes solely from provider adapter verification. No row was removed from the
 denominator, no acceptance criterion was relaxed, and no partial row was promoted without evidence.

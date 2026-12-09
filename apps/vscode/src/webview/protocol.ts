@@ -54,6 +54,18 @@ export const PanelMessage = Schema.Union([
     environmentId: EnvironmentId,
     threadId: ThreadId,
   }),
+  Schema.Struct({
+    type: Schema.Literal("copyText"),
+    text: Schema.String.check(Schema.isMaxLength(64 * 1024)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("assetHttpRequest"),
+    requestId: Schema.String.check(Schema.isMaxLength(64)),
+    method: Schema.Literals(["GET", "HEAD", "POST"]),
+    path: Schema.String.check(Schema.isMaxLength(2048)),
+    contentType: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
+    bodyBase64: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20 * 1024 * 1024))),
+  }),
 ]);
 export type PanelMessage = typeof PanelMessage.Type;
 export const decodePanelMessage = Schema.decodeUnknownOption(PanelMessage);

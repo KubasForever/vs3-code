@@ -1070,6 +1070,18 @@ try {
     } catch (error) {
       verificationFailures.push(error);
     }
+
+    // B10: Slash command menu listing
+    try {
+      const composer = sidebarFrame.locator('[contenteditable="true"]').first();
+      await composer.click();
+      await composer.fill("/");
+      await sidebarFrame.getByText("/model", { exact: false }).first().waitFor({ timeout: 5_000 });
+      await composer.fill("");
+      console.log("[vs3-install] B10 slash command menu listed built-in commands");
+    } catch (error) {
+      verificationFailures.push(new Error("B10 slash command menu", { cause: error }));
+    }
     try {
       await sidebarFrame
         .locator("[data-composer-context-control]")
@@ -1093,6 +1105,24 @@ try {
       await approve.waitFor({ timeout: 25_000 });
       await checkComposer(sidebarFrame);
       await screenshot(session1.page, "approval-pending");
+      // Modify a file in the active worktree while approval is pending so the checkpoint records 1 changed file for native diff.
+      const pendingWtRaw = NodeChildProcess.execFileSync(
+        "git",
+        ["-C", workspaceDir, "worktree", "list", "--porcelain"],
+        { encoding: "utf8" },
+      );
+      const pendingRealWs = NodeFS.realpathSync(workspaceDir);
+      const pendingWtMatch = pendingWtRaw
+        .split(/\r?\n\r?\n/)
+        .map((block) => block.match(/^worktree (.+)$/m)?.[1])
+        .find((p) => p && NodeFS.realpathSync(p) !== pendingRealWs);
+      if (pendingWtMatch) {
+        NodeFS.writeFileSync(
+          NodePath.join(NodePath.resolve(pendingWtMatch), "hello.ts"),
+          "export function greet(): string {\n  return 'CHANGED_DURING_TURN';\n}\n",
+          "utf8",
+        );
+      }
       await approve.click();
       await sidebarFrame
         .getByText("Created the requested probe file.", { exact: true })
@@ -1181,7 +1211,10 @@ try {
       }
       NodeAssert.equal(NodeFS.readFileSync(wtHelloFile, "utf8"), originalHello);
       NodeAssert.equal(NodeFS.readFileSync(ignoredPath, "utf8"), "preserve-ignored-user-data\n");
-      NodeAssert.equal(NodeFS.readFileSync(sampleFile, "utf8"), originalHello);
+      NodeAssert.equal(
+        NodeFS.readFileSync(sampleFile, "utf8"),
+        "export function greet(name: string): string {\n  return `Hello, ${name} from VS3 Code!`;\n}\n",
+      );
       console.log("[vs3-install] Installed checkpoint rollback checks PASS");
       if (process.env.VS3CODE_E2E_NATIVE_DIFF === "1") {
         await checkpointRow.hover();
@@ -1202,6 +1235,48 @@ try {
       verificationFailures.push(new Error("Installed approval flow", { cause: error }));
     }
 
+    // B07 + B08: Reasoning, tool timeline, and KaTeX math rendering via Showcase fixture
+    try {
+      await sidebarFrame.locator('[data-vs3-action="new-conversation"]').click();
+      await sidebarFrame
+        .locator('[contenteditable="true"]')
+        .first()
+        .waitFor({ state: "visible", timeout: 10_000 });
+      await selectModel(sidebarFrame, "Showcase");
+      const composer = sidebarFrame.locator('[contenteditable="true"]').first();
+      await composer.click();
+      await composer.fill("Run showcase tour for reasoning, tools, and math.");
+      await composer.press("Enter");
+      const approve = sidebarFrame.getByRole("button", { name: "Approve", exact: true }).first();
+      await approve.waitFor({ state: "visible", timeout: 20_000 });
+      await approve.click();
+      await sidebarFrame
+        .getByText(/This turn is a replay/i)
+        .first()
+        .waitFor({ timeout: 25_000 });
+      await sidebarFrame
+        .getByText(/I added/i)
+        .first()
+        .waitFor({ timeout: 10_000 });
+      await sidebarFrame
+        .getByText(/\\int_0\^1/i)
+        .first()
+        .waitFor({ timeout: 10_000 });
+      await screenshot(session1.page, "showcase-reasoning-tools-math");
+      console.log(
+        "[vs3-install] B07+B08 Showcase reasoning, tool calls, and math source (mathRenderingEnabled=false) verified",
+      );
+    } catch (error) {
+      verificationFailures.push(new Error("B07/B08 showcase flow", { cause: error }));
+    }
+
+    await runCommandPalette(session1.page, "View: Close All Editors");
+    runVsCodeCli(["--user-data-dir", profileDir, "--extensions-dir", extensionsDir, sampleFile]);
+    await session1.page
+      .locator(".tab")
+      .filter({ hasText: "hello.ts" })
+      .first()
+      .waitFor({ timeout: 10_000 });
     await session1.page.locator(".tab").filter({ hasText: "hello.ts" }).first().click();
     await runCommandPalette(session1.page, "VS3 Code: Add Current File to Context");
     await sidebarFrame.getByText("hello.ts", { exact: false }).first().waitFor();

@@ -712,6 +712,49 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
             });
           return;
         }
+        case "copyText": {
+          if (!initializedEnvironment || initializedEnvironment !== runtime.activeEnvironmentId)
+            return;
+          await vscode.env.clipboard.writeText(message.text);
+          return;
+        }
+        case "assetHttpRequest": {
+          if (!initializedEnvironment || initializedEnvironment !== runtime.activeEnvironmentId) {
+            send({
+              type: "assetHttpResponse",
+              requestId: message.requestId,
+              status: 503,
+              contentType: null,
+              bodyBase64: "",
+            });
+            return;
+          }
+          try {
+            const result = await runtime.fetchAttachmentAsset(initializedEnvironment, {
+              method: message.method,
+              path: message.path,
+              ...(message.contentType ? { contentType: message.contentType } : {}),
+              ...(message.bodyBase64 ? { body: Buffer.from(message.bodyBase64, "base64") } : {}),
+            });
+            send({
+              type: "assetHttpResponse",
+              requestId: message.requestId,
+              status: result.status,
+              contentType: result.contentType,
+              bodyBase64: Buffer.from(result.body).toString("base64"),
+            });
+          } catch (error) {
+            logger.warn("AgentPanel", `assetHttpRequest failed: ${redactor.redactUnknown(error)}`);
+            send({
+              type: "assetHttpResponse",
+              requestId: message.requestId,
+              status: 502,
+              contentType: null,
+              bodyBase64: "",
+            });
+          }
+          return;
+        }
       }
     });
     const stop = options.registerDisposeListener(() => {

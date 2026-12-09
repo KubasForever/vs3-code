@@ -132,6 +132,10 @@ describe("VS3 Code webview boundary", () => {
     expect(PANEL_RPC_METHODS).toContain("orchestration.searchThread");
     expect(PANEL_RPC_METHODS).toContain("orchestration.searchThreadStream");
     expect(PANEL_RPC_METHODS).toContain("projects.searchEntries");
+    expect(PANEL_RPC_METHODS).toContain("assets.createUrl");
+    expect(PANEL_RPC_METHODS).toContain("assets.persistChatAttachments");
+    expect(PANEL_RPC_METHODS).toContain("attachments.createUploadUrl");
+    expect(PANEL_RPC_METHODS).toContain("attachments.delete");
     expect(PANEL_RPC_METHODS).not.toContain("projects.searchContents");
     expect(PANEL_RPC_METHODS).not.toContain("vcs.createRef");
     expect(PANEL_RPC_METHODS).not.toContain("vcs.createWorktree");

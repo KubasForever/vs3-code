@@ -90,6 +90,7 @@ export class VsCodeClientRuntime {
   > | null = null;
   #activeEnvironmentId: EnvironmentId | null = null;
   #activeServer: RunningServerInfo | null = null;
+  #activeBearerToken: string | null = null;
   #authSession: AuthSessionState | null = null;
   #connectionState: RuntimeConnectionState = "disconnected";
   #lastError: string | undefined;
@@ -221,6 +222,7 @@ export class VsCodeClientRuntime {
 
       this.#activeEnvironmentId = environmentId;
       this.#activeServer = server;
+      this.#activeBearerToken = bearerToken;
 
       const timeoutMs = options?.timeoutMs ?? 15_000;
       const config = await runtime.runPromise(
@@ -513,10 +515,21 @@ export class VsCodeClientRuntime {
     return launched.threadId;
   }
 
+  async dispatchCommand(command: OrchestrationV2Command): Promise<void> {
+    this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
+    await this.#withActiveSession((client) => client["orchestration.dispatchCommand"](command));
+  }
+
+  async switchVcsRef(cwd: string, refName: string): Promise<{ readonly refName: string | null }> {
+    this.#trustGuard.assertCanRunWorkspaceWrite("switchVcsRef");
+    this.#trustGuard.assertCanInvokeRpc("vcs.switchRef");
+    return this.#withActiveSession((client) => client["vcs.switchRef"]({ cwd, refName }));
+  }
+
   async respondToRuntimeRequest(params: {
     readonly threadId: ThreadId;
     readonly requestId: RuntimeRequestId;
-    readonly decision: "accept" | "decline";
+    readonly decision: "accept" | "decline" | "cancel";
   }): Promise<void> {
     this.#trustGuard.assertCanRunWorkspaceWrite("respondToRuntimeRequest");
     this.#trustGuard.assertCanInvokeRpc("orchestration.dispatchCommand");
@@ -937,6 +950,68 @@ export class VsCodeClientRuntime {
           .pipe(Effect.orDie);
       });
     });
+  }
+
+  async fetchAttachmentAsset(
+    environmentId: EnvironmentId,
+    input: {
+      readonly method: "GET" | "HEAD" | "POST";
+      readonly path: string;
+      readonly contentType?: string;
+      readonly body?: Uint8Array;
+    },
+  ): Promise<{
+    readonly status: number;
+    readonly contentType: string | null;
+    readonly body: Uint8Array;
+  }> {
+    this.#trustGuard.assertCanStartManagedServer();
+    if (
+      !this.#activeServer ||
+      !this.#activeBearerToken ||
+      this.#activeEnvironmentId !== environmentId
+    ) {
+      return { status: 503, contentType: null, body: new Uint8Array() };
+    }
+    const cleanPath = input.path;
+    if (
+      !cleanPath.startsWith("/") ||
+      cleanPath.includes("..") ||
+      cleanPath.includes("\\") ||
+      /[\r\n\0]/.test(cleanPath)
+    ) {
+      return { status: 400, contentType: null, body: new Uint8Array() };
+    }
+    const pathname = cleanPath.split("?")[0] ?? "";
+    const isUpload = input.method === "POST" && pathname.startsWith("/api/attachments/upload/");
+    const isRead =
+      (input.method === "GET" || input.method === "HEAD") &&
+      (pathname.startsWith("/attachments/") || pathname.startsWith("/api/attachments/"));
+    if (!isUpload && !isRead) {
+      return { status: 403, contentType: null, body: new Uint8Array() };
+    }
+    const targetUrl = new URL(cleanPath, this.#activeServer.httpBaseUrl);
+    if (targetUrl.origin !== new URL(this.#activeServer.httpBaseUrl).origin) {
+      return { status: 403, contentType: null, body: new Uint8Array() };
+    }
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.#activeBearerToken}`,
+    };
+    if (input.contentType) {
+      headers["Content-Type"] = input.contentType;
+    }
+    const res = await fetch(targetUrl, {
+      method: input.method,
+      headers,
+      ...(input.method === "POST" && input.body ? { body: Buffer.from(input.body) } : {}),
+    });
+    const body =
+      input.method === "HEAD" ? new Uint8Array() : new Uint8Array(await res.arrayBuffer());
+    return {
+      status: res.status,
+      contentType: res.headers.get("content-type"),
+      body,
+    };
   }
 
   async #withActiveSession<A, E>(

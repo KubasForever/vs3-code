@@ -1,7 +1,7 @@
 {
   "name": "vs3-code",
   "displayName": "VS3 Code",
-  "version": "0.1.0-alpha.8",
+  "version": "0.1.0-alpha.9",
   "private": true,
   "description": "Unofficial open-source VS Code extension fork based on T3 Code for multi-agent orchestration.",
   "categories": [
@@ -27,7 +27,7 @@
     "test:isolated-providers": "node scripts/run-isolated-provider-tests.mjs",
     "build:webview": "cd ../web && vp build --config ../vscode/webview/vite.config.ts",
     "package:server": "node scripts/stage-server.mjs",
-    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.8-darwin-arm64.building.vsix && mv -f ../../release/vs3-code-0.1.0-alpha.8-darwin-arm64.building.vsix ../../release/vs3-code-0.1.0-alpha.8-darwin-arm64.vsix"
+    "package:vsix": "vp pack && vp run build:webview && vp run package:server && mkdir -p ../../release && npx --yes @vscode/vsce@4.1.1 package --no-dependencies --target darwin-arm64 -o ../../release/vs3-code-0.1.0-alpha.9-darwin-arm64.building.vsix && mv -f ../../release/vs3-code-0.1.0-alpha.9-darwin-arm64.building.vsix ../../release/vs3-code-0.1.0-alpha.9-darwin-arm64.vsix"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
