@@ -69,6 +69,41 @@ export const PanelMessage = Schema.Union([
     contentType: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
     bodyBase64: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20 * 1024 * 1024))),
   }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationGetState"),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationSetMode"),
+    mode: Schema.Literals(["single", "orchestrator"]),
+    policy: Schema.optionalKey(
+      Schema.Literals(["quality_first", "balanced", "quota_saver", "manual"]),
+    ),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationCreatePlan"),
+    task: Schema.String.check(Schema.isMaxLength(16 * 1024)),
+    policy: Schema.optionalKey(
+      Schema.Literals(["quality_first", "balanced", "quota_saver", "manual"]),
+    ),
+    permissionPolicy: Schema.optionalKey(Schema.Literals(["read", "write"])),
+    verificationCommand: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationApproveAndRun"),
+    workflowId: Schema.String.check(Schema.isMaxLength(128)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationPause"),
+    workflowId: Schema.String.check(Schema.isMaxLength(128)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationResume"),
+    workflowId: Schema.String.check(Schema.isMaxLength(128)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationCancel"),
+    workflowId: Schema.String.check(Schema.isMaxLength(128)),
+  }),
 ]);
 export type PanelMessage = typeof PanelMessage.Type;
 export const decodePanelMessage = Schema.decodeUnknownOption(PanelMessage);

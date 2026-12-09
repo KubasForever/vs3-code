@@ -1,9 +1,71 @@
 export type Vs3PresentationMode = "sidebar" | "settings" | "panel";
 
+export type Vs3ExecutionMode = "single" | "orchestrator";
+export type Vs3RoutingPolicy = "quality_first" | "balanced" | "quota_saver" | "manual";
+
+export interface Vs3WorkflowStep {
+  readonly id: string;
+  readonly title: string;
+  readonly role: string;
+  readonly kind: "agent" | "deterministic";
+  readonly dependsOn: ReadonlyArray<string>;
+  readonly permissionScope: "read" | "write";
+  readonly providerInstanceId?: string | undefined;
+  readonly model?: string | undefined;
+  readonly command?: string | undefined;
+  readonly status: string;
+  readonly outputSummary?: string | undefined;
+  readonly routingReason?: string | undefined;
+  readonly exitCode?: number | undefined;
+  readonly error?: string | undefined;
+}
+
+export interface Vs3WorkflowPlan {
+  readonly workflowId: string;
+  readonly originalTask: string;
+  readonly complexity: "simple" | "standard" | "complex";
+  readonly policy: Vs3RoutingPolicy;
+  readonly permissionPolicy: "read" | "write";
+  readonly budget: {
+    readonly maxAgentRuns: number;
+    readonly maxSteps: number;
+    readonly maxRetries: number;
+    readonly maxParallelAgents: number;
+    readonly quotaReservePercent: number;
+  };
+  readonly steps: ReadonlyArray<Vs3WorkflowStep>;
+  readonly status: string;
+  readonly usedAgentRuns: number;
+  readonly usedDeterministicOps: number;
+  readonly error?: string | undefined;
+}
+
+export interface Vs3OrchestrationSnapshot {
+  readonly mode: Vs3ExecutionMode;
+  readonly policy: Vs3RoutingPolicy;
+  readonly workflows: ReadonlyArray<Vs3WorkflowPlan>;
+  readonly lastError?: string | null | undefined;
+}
+
 interface Vs3CodeBridgeApi {
   readonly presentationMode?: Vs3PresentationMode;
   readonly openSettings?: (section?: string) => void;
   readonly openUsage?: () => void;
+  readonly getOrchestrationSnapshot?: () => Vs3OrchestrationSnapshot;
+  readonly subscribeOrchestration?: (
+    listener: (snapshot: Vs3OrchestrationSnapshot) => void,
+  ) => () => void;
+  readonly setOrchestrationMode?: (mode: Vs3ExecutionMode, policy?: Vs3RoutingPolicy) => void;
+  readonly createOrchestrationPlan?: (input: {
+    readonly task: string;
+    readonly policy?: Vs3RoutingPolicy | undefined;
+    readonly permissionPolicy?: "read" | "write" | undefined;
+    readonly verificationCommand?: string | undefined;
+  }) => void;
+  readonly approveOrchestrationPlan?: (workflowId: string) => void;
+  readonly pauseOrchestrationPlan?: (workflowId: string) => void;
+  readonly resumeOrchestrationPlan?: (workflowId: string) => void;
+  readonly cancelOrchestrationPlan?: (workflowId: string) => void;
 }
 
 function getBridge(): Vs3CodeBridgeApi | undefined {
@@ -23,4 +85,49 @@ export function vs3OpenSettings(section?: string): void {
 
 export function vs3OpenUsage(): void {
   getBridge()?.openUsage?.();
+}
+
+export function vs3GetOrchestrationSnapshot(): Vs3OrchestrationSnapshot {
+  return (
+    getBridge()?.getOrchestrationSnapshot?.() ?? {
+      mode: "single",
+      policy: "balanced",
+      workflows: [],
+    }
+  );
+}
+
+export function vs3SubscribeOrchestration(
+  listener: (snapshot: Vs3OrchestrationSnapshot) => void,
+): () => void {
+  return getBridge()?.subscribeOrchestration?.(listener) ?? (() => undefined);
+}
+
+export function vs3SetOrchestrationMode(mode: Vs3ExecutionMode, policy?: Vs3RoutingPolicy): void {
+  getBridge()?.setOrchestrationMode?.(mode, policy);
+}
+
+export function vs3CreateOrchestrationPlan(input: {
+  readonly task: string;
+  readonly policy?: Vs3RoutingPolicy | undefined;
+  readonly permissionPolicy?: "read" | "write" | undefined;
+  readonly verificationCommand?: string | undefined;
+}): void {
+  getBridge()?.createOrchestrationPlan?.(input);
+}
+
+export function vs3ApproveOrchestrationPlan(workflowId: string): void {
+  getBridge()?.approveOrchestrationPlan?.(workflowId);
+}
+
+export function vs3PauseOrchestrationPlan(workflowId: string): void {
+  getBridge()?.pauseOrchestrationPlan?.(workflowId);
+}
+
+export function vs3ResumeOrchestrationPlan(workflowId: string): void {
+  getBridge()?.resumeOrchestrationPlan?.(workflowId);
+}
+
+export function vs3CancelOrchestrationPlan(workflowId: string): void {
+  getBridge()?.cancelOrchestrationPlan?.(workflowId);
 }

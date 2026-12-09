@@ -2,32 +2,22 @@
 
 ## Current Phase
 
-Phase A — Final Native UX Fixes (in progress)
+Phase E complete — Alpha 15 certified (stopped after M8)
 
 ## Current Checkpoint
 
-`94a1983f1e2e57131b4c1f155f2ea7581bc90407` (Alpha 14)
+`0.1.0-alpha.15` certified on `feat/vscode-foundation`
 
 ## Completed Work
 
-- Alpha 14 baseline verified (`M7_4_PROVIDER_SETTINGS_READY`, 50/70 = 71.4%).
+- Phase A: Persistent Provider Usage editor (`UsagePage.tsx`), `Split` removed from overflow menu (`Vs3SidebarHeader.tsx`), `knip` clean.
+- Phase B–D: `OrchestrationContracts.ts`, `ModelRouter.ts`, `WorkflowStore.ts`, `WorkflowEngine.ts`, `OrchestrationCoordinator.ts`, `EfficiencyBenchmark.ts`, Webview bridge & `Vs3OrchestratorPanel.tsx`.
+- Phase E: `OrchestrationM8.test.ts` (5/5), `vp run check:changed` (47/47 test files, 55-package typecheck, lint, format, knip, i18n, react compiler), `cleanInstallTest.mjs` (`0.1.0-alpha.14` → `0.1.0-alpha.15` + M8 Orchestrator), reproducible VSIX + metadata.
 
 ## Remaining Work
 
-- Phase A: Provider Usage persistent editor behavior + Remove Split from VS3 Code conversation overflow menu.
-- Phase B: M8.0 Orchestration Foundation.
-- Phase C: M8.1 Intelligent Model Routing.
-- Phase D: M8.2 Advanced Multi-Agent Execution.
-- Phase E: Final certification, benchmark, packaging (`0.1.0-alpha.15`), docs.
+None (stopped after M8).
 
 ## Blockers
 
 None.
-
-## Evidence Paths
-
-- `release/vs3-code-0.1.0-alpha.14-darwin-arm64.vsix`
-
-## Next Concrete Action
-
-Fix Provider Usage outside-click/focus dismissal in VS3 Code usage presentation and remove Split from VS3 Code conversation overflow menu.

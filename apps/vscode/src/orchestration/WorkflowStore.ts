@@ -1,0 +1,101 @@
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import type { WorkflowPlan, WorkflowStep } from "./OrchestrationContracts.ts";
+
+interface PersistedWorkflowsFile {
+  readonly version: 1;
+  readonly workflows: ReadonlyArray<WorkflowPlan>;
+}
+
+/**
+ * Atomic JSON persistence for M8 workflows under extension globalStorageUri.
+ * On startup, reconciles any workflow/step left in `running` state so interrupted
+ * write mutations are never blindly retried.
+ */
+export class WorkflowStore {
+  readonly #filePath: string;
+  readonly #workflows = new Map<string, WorkflowPlan>();
+
+  constructor(storageDir: string) {
+    this.#filePath = NodePath.join(storageDir, "orchestration-workflows.json");
+    this.load();
+  }
+
+  load(): void {
+    this.#workflows.clear();
+    if (!NodeFS.existsSync(this.#filePath)) return;
+    try {
+      const raw = JSON.parse(NodeFS.readFileSync(this.#filePath, "utf8")) as PersistedWorkflowsFile;
+      if (raw?.version !== 1 || !Array.isArray(raw.workflows)) return;
+      for (const plan of raw.workflows) {
+        this.#workflows.set(plan.workflowId, reconcileInterruptedPlan(plan));
+      }
+    } catch {
+      // Corrupt store is ignored rather than crashing extension activation.
+    }
+  }
+
+  save(): void {
+    const dir = NodePath.dirname(this.#filePath);
+    NodeFS.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${this.#filePath}.tmp`;
+    const payload: PersistedWorkflowsFile = {
+      version: 1,
+      workflows: this.list(),
+    };
+    NodeFS.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf8");
+    NodeFS.renameSync(tmpPath, this.#filePath);
+  }
+
+  list(): ReadonlyArray<WorkflowPlan> {
+    return Array.from(this.#workflows.values()).sort((a, b) =>
+      b.updatedAt.localeCompare(a.updatedAt),
+    );
+  }
+
+  get(workflowId: string): WorkflowPlan | undefined {
+    return this.#workflows.get(workflowId);
+  }
+
+  upsert(plan: WorkflowPlan): WorkflowPlan {
+    this.#workflows.set(plan.workflowId, plan);
+    this.save();
+    return plan;
+  }
+
+  delete(workflowId: string): boolean {
+    const existed = this.#workflows.delete(workflowId);
+    if (existed) this.save();
+    return existed;
+  }
+}
+
+export function reconcileInterruptedPlan(plan: WorkflowPlan): WorkflowPlan {
+  if (plan.status !== "running" && plan.status !== "queued") {
+    return plan;
+  }
+  let hasUnknownWrite = false;
+  const steps: WorkflowStep[] = plan.steps.map((step) => {
+    if (step.status !== "running") return step;
+    if (step.permissionScope === "write") {
+      hasUnknownWrite = true;
+      return {
+        ...step,
+        status: "interrupted_unknown",
+        error:
+          "Write step was interrupted by host restart; verify workspace state before resuming.",
+      };
+    }
+    return {
+      ...step,
+      status: "paused",
+      error: "Read/verification step interrupted by restart; safe to resume.",
+    };
+  });
+  return {
+    ...plan,
+    status: hasUnknownWrite ? "interrupted_unknown" : "paused",
+    steps,
+    updatedAt: new Date().toISOString(),
+  };
+}

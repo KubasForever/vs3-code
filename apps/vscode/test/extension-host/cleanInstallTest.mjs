@@ -1098,7 +1098,7 @@ try {
     await usageFrame
       .locator("[data-vs3-usage-editor]")
       .waitFor({ state: "visible", timeout: 25_000 });
-    await sidebarFrame.locator('[contenteditable="true"]').first().click();
+    await sidebarFrame.locator("[data-vs3-sidebar-header]").click();
     await new Promise((r) => setTimeout(r, 300));
     NodeAssert.equal(
       await usageFrame.locator("[data-vs3-usage-editor]").isVisible(),
@@ -1107,6 +1107,11 @@ try {
     );
     await screenshot(session1.page, "14-provider-usage");
     console.log("[vs3-install] 14-provider-usage.png captured (M7 Provider Usage overview)");
+    await session1.page
+      .locator(".tab")
+      .filter({ hasText: "VS3 Code Provider Usage" })
+      .first()
+      .click();
     await session1.page.keyboard.press("Meta+w");
 
     await sidebarFrame.locator('[data-vs3-action="history"]').click();
@@ -1302,6 +1307,21 @@ try {
       };
 
       // 1) Dirty editor buffer rejection (close root editors, open worktree hello.ts, and mark dirty).
+      await sidebarFrame.locator('[data-vs3-action="new-conversation"]').click();
+      const ctxBtn = sidebarFrame
+        .locator("[data-composer-context-control]")
+        .filter({ visible: true })
+        .first();
+      if (await ctxBtn.isVisible().catch(() => false)) {
+        const ctxText = await ctxBtn.innerText().catch(() => "");
+        if (!/Current checkout/i.test(ctxText)) {
+          await ctxBtn.click();
+          const checkoutOpt = sidebarFrame.getByText("Current checkout", { exact: true }).last();
+          if (await checkoutOpt.isVisible().catch(() => false)) {
+            await checkoutOpt.click();
+          }
+        }
+      }
       await runCommandPalette(session1.page, "View: Close All Editors");
       runVsCodeCli(["--user-data-dir", profileDir, "--extensions-dir", extensionsDir, wtHelloFile]);
       await session1.page.locator(".tab").filter({ hasText: "hello.ts" }).first().waitFor();
@@ -1381,6 +1401,20 @@ try {
         .locator('[contenteditable="true"]')
         .first()
         .waitFor({ state: "visible", timeout: 10_000 });
+      const b07Ctx = sidebarFrame
+        .locator("[data-composer-context-control]")
+        .filter({ visible: true })
+        .first();
+      if (await b07Ctx.isVisible().catch(() => false)) {
+        const ctxText = await b07Ctx.innerText().catch(() => "");
+        if (!/Current checkout/i.test(ctxText)) {
+          await b07Ctx.click();
+          const checkoutOpt = sidebarFrame.getByText("Current checkout", { exact: true }).last();
+          if (await checkoutOpt.isVisible().catch(() => false)) {
+            await checkoutOpt.click();
+          }
+        }
+      }
       await selectModel(sidebarFrame, "Showcase");
       const composer = sidebarFrame.locator('[contenteditable="true"]').first();
       await composer.click();
@@ -1420,6 +1454,41 @@ try {
     await runCommandPalette(session1.page, "VS3 Code: Add Current File to Context");
     await sidebarFrame.getByText("hello.ts", { exact: false }).first().waitFor();
     await screenshot(session1.page, "editor-context");
+
+    // M8: Orchestrator mode toggle, plan preview, approval, sequential execution + deterministic check
+    try {
+      await sidebarFrame.locator('[data-vs3-action="orchestrator-mode"]').click();
+      await sidebarFrame.locator("[data-vs3-orchestrator-panel]").waitFor({ timeout: 10_000 });
+      await sidebarFrame
+        .getByLabel("Orchestration task")
+        .fill("Fix small helper bug and verify git status");
+      await sidebarFrame.getByLabel("Verification command").fill("git status --short");
+      await sidebarFrame.getByRole("button", { name: "Preview Plan", exact: true }).click();
+      await sidebarFrame.locator("[data-vs3-workflow-card]").first().waitFor({ timeout: 10_000 });
+      await screenshot(session1.page, "orchestrator-plan");
+      await sidebarFrame.getByRole("button", { name: /Approve & Run/i }).click();
+      await sidebarFrame
+        .locator("[data-vs3-workflow-card]")
+        .getByText("completed", { exact: true })
+        .first()
+        .waitFor({ timeout: 35_000 });
+      await screenshot(session1.page, "orchestrator-completed");
+      await sidebarFrame.locator('[data-vs3-action="orchestrator-mode"]').click();
+      await sidebarFrame
+        .locator("[data-vs3-orchestrator-panel]")
+        .waitFor({ state: "hidden", timeout: 10_000 });
+      console.log("[vs3-install] M8 Orchestrator plan, approval, and execution verified");
+    } catch (error) {
+      verificationFailures.push(new Error("M8 Orchestrator installed workflow", { cause: error }));
+      if (
+        await sidebarFrame
+          .locator("[data-vs3-orchestrator-panel]")
+          .isVisible()
+          .catch(() => false)
+      ) {
+        await sidebarFrame.locator('[data-vs3-action="orchestrator-mode"]').click();
+      }
+    }
 
     NodeAssert.ok(
       NodeFS.existsSync(NodePath.join(stateDir, "userdata", "statev2.sqlite")),

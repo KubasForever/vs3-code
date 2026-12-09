@@ -12,6 +12,7 @@ import { SecretStorageAdapter } from "./auth/SecretStorageAdapter.ts";
 import { registerVs3Commands } from "./commands/index.ts";
 import { OutputLogger } from "./diagnostics/OutputLogger.ts";
 import { SecretRedactor } from "./diagnostics/Redactor.ts";
+import { OrchestrationCoordinator } from "./orchestration/OrchestrationCoordinator.ts";
 import {
   CHECKPOINT_URI_SCHEME,
   CheckpointContentProvider,
@@ -351,6 +352,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
   const terminalBridge = new TerminalBridge(trustGuard, clientRuntime, worktrees);
   const gitIntegration = new GitIntegration(viewStore);
 
+  const orchestrationCoordinator = new OrchestrationCoordinator({
+    storageDir: context.globalStorageUri.fsPath,
+    runtime: clientRuntime,
+    trustGuard,
+    viewStore,
+    workspaceRoot: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd(),
+  });
+
   let startForPanel: Promise<RunningServerInfo> | undefined;
   const agentPanels = new AgentPanels({
     context,
@@ -360,6 +369,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     workspace: workspaceSync,
     logger,
     redactor,
+    orchestration: orchestrationCoordinator,
     ensureConnected: async () => {
       if (clientRuntime.state !== "ready") {
         startForPanel ??= startAll().finally(() => {
@@ -474,6 +484,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
     vscode.commands.registerCommand("vs3code.showUsage", () =>
       runIdeAction("showUsage", () => agentPanels.openUsage()),
     ),
+    vscode.commands.registerCommand("vs3code.toggleOrchestratorMode", () => {
+      const current = orchestrationCoordinator.getSnapshot().mode;
+      orchestrationCoordinator.setMode(current === "single" ? "orchestrator" : "single");
+    }),
     vscode.commands.registerCommand("vs3code.openHistory", () =>
       runIdeAction("openHistory", () => agentPanels.triggerSidebarAction("history")),
     ),

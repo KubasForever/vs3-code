@@ -13,12 +13,19 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
+  WorkflowIcon,
 } from "lucide-react";
-import { memo, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { memo, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { useThreadActions } from "../../hooks/useThreadActions";
 import { useQuietThreadShell } from "../../state/entities";
-import { vs3OpenSettings, vs3OpenUsage } from "../../vs3CodeBridge";
+import {
+  vs3GetOrchestrationSnapshot,
+  vs3OpenSettings,
+  vs3OpenUsage,
+  vs3SetOrchestrationMode,
+  vs3SubscribeOrchestration,
+} from "../../vs3CodeBridge";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { MiddleTruncate } from "../ui/middle-truncate";
@@ -53,6 +60,11 @@ export const Vs3SidebarHeader = memo(function Vs3SidebarHeader({
   const { pinThread, confirmAndUnpinThread, archiveThread } = useThreadActions();
 
   const [renamingValue, setRenamingValue] = useState<string | null>(null);
+  const [orchestrationMode, setOrchestrationMode] = useState(
+    () => vs3GetOrchestrationSnapshot().mode,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs header toggle with host orchestration mode
+  useEffect(() => vs3SubscribeOrchestration((snapshot) => setOrchestrationMode(snapshot.mode)), []);
   const isPinned = thread?.pinnedAt != null;
 
   const commitRename = (value: string) => {
@@ -142,6 +154,30 @@ export const Vs3SidebarHeader = memo(function Vs3SidebarHeader({
           </h2>
         )}
       </div>
+
+      <SharedTooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant={orchestrationMode === "orchestrator" ? "secondary" : "ghost"}
+            aria-label={
+              orchestrationMode === "orchestrator"
+                ? "Switch to Single Agent mode"
+                : "Switch to Orchestrator mode"
+            }
+            aria-pressed={orchestrationMode === "orchestrator"}
+            data-vs3-action="orchestrator-mode"
+            onClick={() =>
+              vs3SetOrchestrationMode(
+                orchestrationMode === "orchestrator" ? "single" : "orchestrator",
+              )
+            }
+          />
+        }
+        label={orchestrationMode === "orchestrator" ? "Orchestrator mode" : "Single Agent mode"}
+      >
+        <WorkflowIcon className="size-3.5" />
+      </SharedTooltipTrigger>
 
       <Menu>
         <MenuTrigger

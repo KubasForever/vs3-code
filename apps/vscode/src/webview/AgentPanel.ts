@@ -15,6 +15,7 @@ import * as vscode from "vscode";
 
 import type { OutputLogger } from "../diagnostics/OutputLogger.ts";
 import type { SecretRedactor } from "../diagnostics/Redactor.ts";
+import type { OrchestrationCoordinator } from "../orchestration/OrchestrationCoordinator.ts";
 import type { VsCodeClientRuntime } from "../runtime/VsCodeClientRuntime.ts";
 import type { TrustGuard } from "../security/TrustGuard.ts";
 import type { ViewStateStore } from "../state/ViewStateStore.ts";
@@ -51,6 +52,7 @@ interface PanelDependencies {
   readonly workspace: WorkspaceSync;
   readonly logger: OutputLogger;
   readonly redactor: SecretRedactor;
+  readonly orchestration?: OrchestrationCoordinator;
   ensureConnected(): Promise<void>;
   selectThread(location: ThreadLocation): void;
   openFile?(request: {
@@ -797,12 +799,84 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
           }
           return;
         }
+        case "orchestrationGetState": {
+          if (this.#deps.orchestration) {
+            send({ type: "orchestrationState", snapshot: this.#deps.orchestration.getSnapshot() });
+          }
+          return;
+        }
+        case "orchestrationSetMode": {
+          if (this.#deps.orchestration) {
+            const snapshot = this.#deps.orchestration.setMode(message.mode, message.policy);
+            send({ type: "orchestrationState", snapshot });
+          }
+          return;
+        }
+        case "orchestrationCreatePlan": {
+          if (this.#deps.orchestration) {
+            try {
+              await this.#deps.orchestration.createPlan({
+                task: message.task,
+                policy: message.policy,
+                permissionPolicy: message.permissionPolicy,
+                verificationCommand: message.verificationCommand,
+              });
+              send({
+                type: "orchestrationState",
+                snapshot: this.#deps.orchestration.getSnapshot(),
+              });
+            } catch (error) {
+              send({
+                type: "orchestrationError",
+                message: redactor.redactUnknown(error),
+              });
+            }
+          }
+          return;
+        }
+        case "orchestrationApproveAndRun": {
+          if (this.#deps.orchestration) {
+            void this.#deps.orchestration
+              .approveAndRun(message.workflowId)
+              .catch((error: unknown) => {
+                send({ type: "orchestrationError", message: redactor.redactUnknown(error) });
+              });
+          }
+          return;
+        }
+        case "orchestrationPause": {
+          if (this.#deps.orchestration) {
+            this.#deps.orchestration.pause(message.workflowId);
+            send({ type: "orchestrationState", snapshot: this.#deps.orchestration.getSnapshot() });
+          }
+          return;
+        }
+        case "orchestrationResume": {
+          if (this.#deps.orchestration) {
+            void this.#deps.orchestration.resume(message.workflowId).catch((error: unknown) => {
+              send({ type: "orchestrationError", message: redactor.redactUnknown(error) });
+            });
+          }
+          return;
+        }
+        case "orchestrationCancel": {
+          if (this.#deps.orchestration) {
+            void this.#deps.orchestration.cancel(message.workflowId).catch((error: unknown) => {
+              send({ type: "orchestrationError", message: redactor.redactUnknown(error) });
+            });
+          }
+          return;
+        }
       }
+    });
+    const orchestrationUnsub = this.#deps.orchestration?.onDidChange((snapshot) => {
+      send({ type: "orchestrationState", snapshot });
     });
     const stop = options.registerDisposeListener(() => {
       setSidebarFocus(false);
       disposed = true;
       closeAll();
+      orchestrationUnsub?.();
       subscription.dispose();
       folders.dispose();
       titleSubscription.dispose();

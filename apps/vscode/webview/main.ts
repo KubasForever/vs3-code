@@ -269,6 +269,25 @@ new MutationObserver(syncVsCodeTheme).observe(document.body, {
 const route = bootstrap.route || vscode.getState()?.route || "/";
 history.replaceState(null, "", "#" + route);
 
+interface OrchestrationSnapshotState {
+  readonly mode: "single" | "orchestrator";
+  readonly policy: "quality_first" | "balanced" | "quota_saver" | "manual";
+  readonly workflows: ReadonlyArray<unknown>;
+  readonly lastError?: string | null | undefined;
+}
+
+let orchestrationState: OrchestrationSnapshotState = {
+  mode: "single",
+  policy: "balanced",
+  workflows: [],
+};
+const orchestrationListeners = new Set<(snapshot: OrchestrationSnapshotState) => void>();
+const notifyOrchestration = () => {
+  for (const listener of orchestrationListeners) {
+    listener(orchestrationState);
+  }
+};
+
 (
   window as unknown as {
     __vs3CodeBridge?: {
@@ -287,6 +306,24 @@ history.replaceState(null, "", "#" + route);
         mode?: "checkpoint-change" | "checkpoint-to-working-tree",
       ) => void;
       openTerminal: (threadId: ThreadId, terminalId?: string) => void;
+      getOrchestrationSnapshot: () => OrchestrationSnapshotState;
+      subscribeOrchestration: (
+        listener: (snapshot: OrchestrationSnapshotState) => void,
+      ) => () => void;
+      setOrchestrationMode: (
+        mode: "single" | "orchestrator",
+        policy?: "quality_first" | "balanced" | "quota_saver" | "manual",
+      ) => void;
+      createOrchestrationPlan: (input: {
+        readonly task: string;
+        readonly policy?: "quality_first" | "balanced" | "quota_saver" | "manual" | undefined;
+        readonly permissionPolicy?: "read" | "write" | undefined;
+        readonly verificationCommand?: string | undefined;
+      }) => void;
+      approveOrchestrationPlan: (workflowId: string) => void;
+      pauseOrchestrationPlan: (workflowId: string) => void;
+      resumeOrchestrationPlan: (workflowId: string) => void;
+      cancelOrchestrationPlan: (workflowId: string) => void;
     };
   }
 ).__vs3CodeBridge = {
@@ -332,6 +369,44 @@ history.replaceState(null, "", "#" + route);
       threadId,
       ...(terminalId ? { terminalId } : {}),
     });
+  },
+  getOrchestrationSnapshot() {
+    return orchestrationState;
+  },
+  subscribeOrchestration(listener) {
+    orchestrationListeners.add(listener);
+    postToHost({ type: "orchestrationGetState" });
+    return () => {
+      orchestrationListeners.delete(listener);
+    };
+  },
+  setOrchestrationMode(mode, policy) {
+    postToHost({
+      type: "orchestrationSetMode",
+      mode,
+      ...(policy ? { policy } : {}),
+    });
+  },
+  createOrchestrationPlan(input) {
+    postToHost({
+      type: "orchestrationCreatePlan",
+      task: input.task,
+      ...(input.policy ? { policy: input.policy } : {}),
+      ...(input.permissionPolicy ? { permissionPolicy: input.permissionPolicy } : {}),
+      ...(input.verificationCommand ? { verificationCommand: input.verificationCommand } : {}),
+    });
+  },
+  approveOrchestrationPlan(workflowId) {
+    postToHost({ type: "orchestrationApproveAndRun", workflowId });
+  },
+  pauseOrchestrationPlan(workflowId) {
+    postToHost({ type: "orchestrationPause", workflowId });
+  },
+  resumeOrchestrationPlan(workflowId) {
+    postToHost({ type: "orchestrationResume", workflowId });
+  },
+  cancelOrchestrationPlan(workflowId) {
+    postToHost({ type: "orchestrationCancel", workflowId });
   },
 };
 function reportRoute() {
@@ -572,6 +647,23 @@ function currentThreadTarget() {
 
 window.addEventListener("message", (event: MessageEvent) => {
   if (!event.isTrusted || event.origin !== location.origin) return;
+  const raw = event.data as
+    | {
+        readonly type?: string;
+        readonly snapshot?: OrchestrationSnapshotState;
+        readonly message?: string;
+      }
+    | undefined;
+  if (raw?.type === "orchestrationState" && raw.snapshot) {
+    orchestrationState = { ...raw.snapshot, lastError: null };
+    notifyOrchestration();
+    return;
+  }
+  if (raw?.type === "orchestrationError" && raw.message) {
+    orchestrationState = { ...orchestrationState, lastError: raw.message };
+    notifyOrchestration();
+    return;
+  }
   const message = event.data as
     | {
         readonly type?: string;
