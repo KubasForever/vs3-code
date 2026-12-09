@@ -20,6 +20,17 @@ function matchingWindowsForModel(
 ): ReadonlyArray<ServerProviderUsageWindow> {
   const modelScoped = windows.filter((window) => window.modelIds?.includes(modelSlug));
   if (modelScoped.length > 0) return modelScoped;
+  const normalized = modelSlug.toLowerCase();
+  const isGemini = normalized.includes("gemini");
+  const isThirdParty = normalized.includes("claude") || normalized.includes("gpt");
+  const hasAntigravityPools = windows.some(
+    (window) => window.id.startsWith("gemini-") || window.id.startsWith("3p-"),
+  );
+  if (hasAntigravityPools && (isGemini || isThirdParty)) {
+    const poolPrefix = isGemini ? "gemini-" : "3p-";
+    const poolScoped = windows.filter((window) => window.id.startsWith(poolPrefix));
+    if (poolScoped.length > 0) return poolScoped;
+  }
   return windows.filter((window) => window.modelIds === undefined);
 }
 

@@ -156,7 +156,7 @@ html[data-vs3-presentation="sidebar"] [data-chat-composer-body] {
   gap: 4px;
 }
 [data-vs3-model-picker] [data-model-picker-effort] {
-  flex: 0 0 clamp(80px, 28%, 146px);
+  flex: 0 0 clamp(128px, 34%, 156px);
   min-width: 0;
   height: auto;
   width: auto;
@@ -164,21 +164,46 @@ html[data-vs3-presentation="sidebar"] [data-chat-composer-body] {
   border-left: 1px solid var(--border);
 }
 [data-vs3-model-picker] [data-model-picker-effort] > div {
-  padding-inline: 6px;
-}
-[data-vs3-model-picker] [data-effort-row] {
-  min-height: 26px;
-  height: auto;
-  padding: 3px 4px;
-  gap: 4px;
-  font-size: 12px;
-}
-[data-vs3-model-picker] [data-effort-level] > span.truncate {
-  white-space: normal;
-  overflow-wrap: anywhere;
+  padding-inline: 8px;
 }
 [data-vs3-model-picker] [data-model-picker-effort] [role="radiogroup"] {
   min-width: 0;
+  gap: 3px;
+}
+[data-vs3-model-picker] [data-effort-row] {
+  min-height: 32px;
+  height: auto;
+  padding: 5px 8px;
+  gap: 6px;
+  font-size: 12.5px;
+}
+[data-vs3-model-picker] [data-effort-level] > span.truncate {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-vs3-model-picker] [data-model-picker-effort] h2,
+[data-vs3-model-picker] [data-model-picker-effort] h3,
+[data-vs3-model-picker] [data-model-picker-effort] [data-effort-heading] {
+  white-space: nowrap;
+}
+@media (max-width: 339px) {
+  [data-vs3-model-picker] [data-model-picker-body] {
+    flex-direction: column;
+    height: auto;
+    max-height: min(380px, 64dvh);
+  }
+  [data-vs3-model-picker] [data-model-picker-content] {
+    min-height: 120px;
+  }
+  [data-vs3-model-picker] [data-model-picker-effort] {
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: 185px;
+    overflow-y: auto;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
 }
 
 html[data-vs3-presentation="settings"] [data-slot="settings-row"] {

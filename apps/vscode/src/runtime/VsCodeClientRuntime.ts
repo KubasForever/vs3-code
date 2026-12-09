@@ -14,6 +14,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import {
+  type AttachmentCreateUploadUrlInput,
   type AuthSessionState,
   type CheckpointId,
   type CheckpointScopeId,
@@ -527,6 +528,22 @@ export class VsCodeClientRuntime {
     return this.#withActiveSession((client) => client["vcs.switchRef"]({ cwd, refName }));
   }
 
+  async createAttachmentUploadUrl(
+    input: AttachmentCreateUploadUrlInput,
+  ): Promise<{ readonly attachmentId: string; readonly relativeUrl: string }> {
+    this.#trustGuard.assertCanInvokeRpc("attachments.createUploadUrl");
+    return this.#withActiveSession((client) => client["attachments.createUploadUrl"](input));
+  }
+
+  async createAttachmentAssetUrl(attachmentId: string): Promise<{ readonly relativeUrl: string }> {
+    this.#trustGuard.assertCanInvokeRpc("assets.createUrl");
+    return this.#withActiveSession((client) =>
+      client["assets.createUrl"]({
+        resource: { _tag: "attachment", attachmentId: attachmentId as never },
+      }),
+    );
+  }
+
   async respondToRuntimeRequest(params: {
     readonly threadId: ThreadId;
     readonly requestId: RuntimeRequestId;
@@ -987,7 +1004,9 @@ export class VsCodeClientRuntime {
     const isUpload = input.method === "POST" && pathname.startsWith("/api/attachments/upload/");
     const isRead =
       (input.method === "GET" || input.method === "HEAD") &&
-      (pathname.startsWith("/attachments/") || pathname.startsWith("/api/attachments/"));
+      (pathname.startsWith("/attachments/") ||
+        pathname.startsWith("/api/attachments/") ||
+        pathname.startsWith("/api/assets/"));
     if (!isUpload && !isRead) {
       return { status: 403, contentType: null, body: new Uint8Array() };
     }

@@ -515,4 +515,33 @@ describe("M6.2 Parity Cluster 1 (Approvals, Parallel, Queue, Interrupt, Shell, C
       }),
     ).rejects.toThrow();
   });
+
+  it("B09: mints attachment upload URL, uploads PNG bytes via host bridge, and reads asset back", async () => {
+    const pngBytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const issued = await runtime.createAttachmentUploadUrl({
+      name: "probe.png",
+      mimeType: "image/png",
+      sizeBytes: pngBytes.byteLength,
+    });
+    expect(issued.relativeUrl.startsWith("/api/attachments/upload/")).toBe(true);
+
+    const uploadRes = await runtime.fetchAttachmentAsset(runtime.activeEnvironmentId!, {
+      method: "POST",
+      path: issued.relativeUrl,
+      contentType: "image/png",
+      body: pngBytes,
+    });
+    expect(uploadRes.status).toBe(204);
+
+    const assetUrl = await runtime.createAttachmentAssetUrl(issued.attachmentId);
+    const readRes = await runtime.fetchAttachmentAsset(runtime.activeEnvironmentId!, {
+      method: "GET",
+      path: assetUrl.relativeUrl,
+    });
+    expect(readRes.status).toBe(200);
+    expect(Buffer.from(readRes.body)).toEqual(pngBytes);
+  });
 });

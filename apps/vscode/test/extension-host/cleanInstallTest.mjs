@@ -400,6 +400,9 @@ async function checkPicker(page, sidebar) {
         await search.press("Enter");
         const effort = popup.locator("[data-model-picker-effort]");
         await effort.locator("[data-effort-row]").first().waitFor();
+        if (height === 900 && (width === 280 || width === 320 || width === 400 || width === 600)) {
+          await screenshot(page, `picker-${width}px`);
+        }
         const high = effort.locator('[data-effort-level="High"]');
         const low = effort.locator('[data-effort-level="Low"]');
         const unselected = (await high.getAttribute("aria-checked")) === "true" ? low : high;
@@ -1038,6 +1041,11 @@ try {
     await sidebarFrame.locator('[data-vs3-action="history"]').click();
     const historySearch = sidebarFrame.getByRole("combobox", { name: "Search threads" });
     await historySearch.waitFor();
+    NodeAssert.equal(
+      await sidebarFrame.locator('[data-sidebar="footer"]').count(),
+      0,
+      "Expected standalone sidebar footer to be removed from History/Search",
+    );
     await screenshot(session1.page, "04-history-drawer");
     await historySearch.fill("first fixture turn complete");
     const matchingThread = sidebarFrame
@@ -1105,6 +1113,42 @@ try {
       console.log("[vs3-install] B10 slash command menu listed built-in commands");
     } catch (error) {
       verificationFailures.push(new Error("B10 slash command menu", { cause: error }));
+    }
+
+    // B09 (Task A): PNG attachment upload in installed draft + preview + remove
+    try {
+      const probePngPath = NodePath.join(tempRoot, "probe-attach.png");
+      NodeFS.writeFileSync(
+        probePngPath,
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      );
+      await sidebarFrame.locator('input[type="file"]').first().setInputFiles(probePngPath);
+      await sidebarFrame
+        .locator('img[src^="data:"], img[src^="blob:"]')
+        .first()
+        .waitFor({ timeout: 10_000 });
+      await new Promise((r) => setTimeout(r, 1_500));
+      const uploadFailedCount = await sidebarFrame.getByText(/upload failed/i).count();
+      NodeAssert.equal(
+        uploadFailedCount,
+        0,
+        "Expected PNG attachment upload to succeed without 'upload failed'",
+      );
+      await screenshot(session1.page, "attachment-uploaded");
+      const removeBtn = sidebarFrame.getByRole("button", { name: /Remove/i }).first();
+      if (await removeBtn.isVisible().catch(() => false)) {
+        await removeBtn.click();
+        const confirmBtn = sidebarFrame.getByRole("button", { name: /^Confirm$/i }).first();
+        if (await confirmBtn.isVisible().catch(() => false)) {
+          await confirmBtn.click();
+        }
+      }
+      console.log("[vs3-install] B09 installed PNG attachment upload & preview verified");
+    } catch (error) {
+      verificationFailures.push(new Error("B09 PNG attachment upload", { cause: error }));
     }
     try {
       await sidebarFrame

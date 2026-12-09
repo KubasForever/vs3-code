@@ -367,7 +367,8 @@ window.fetch = async (input, init) => {
     if (
       (request.method === "GET" || request.method === "HEAD") &&
       (target.pathname.startsWith("/attachments/") ||
-        target.pathname.startsWith("/api/attachments/"))
+        target.pathname.startsWith("/api/attachments/") ||
+        target.pathname.startsWith("/api/assets/"))
     ) {
       const res = await sendAssetHttpRequest({
         method: request.method,
@@ -507,7 +508,8 @@ function rewriteAttachmentImage(img: HTMLImageElement) {
   if (
     target.origin !== transportOrigin.origin ||
     (!target.pathname.startsWith("/attachments/") &&
-      !target.pathname.startsWith("/api/attachments/"))
+      !target.pathname.startsWith("/api/attachments/") &&
+      !target.pathname.startsWith("/api/assets/"))
   ) {
     return;
   }

@@ -88,4 +88,30 @@ describe("resolveModelQuotaIndicator", () => {
     });
     expect(indicator?.tooltip).toContain("cached");
   });
+
+  it("isolates Antigravity gemini-* and 3p-* quota pools by model family", () => {
+    const limits: ServerProviderUsageLimits = {
+      checkedAt: "2026-12-09T11:55:00.000Z",
+      windows: [
+        { id: "gemini-5h", kind: "session", label: "Gemini Models · 5-hour", usedPercent: 32 },
+        { id: "gemini-weekly", kind: "weekly", label: "Gemini Models · Weekly", usedPercent: 77 },
+        { id: "3p-5h", kind: "session", label: "Claude and GPT models · 5-hour", usedPercent: 0 },
+        {
+          id: "3p-weekly",
+          kind: "weekly",
+          label: "Claude and GPT models · Weekly",
+          usedPercent: 84,
+        },
+      ],
+    };
+
+    const gemini = resolveModelQuotaIndicator(limits, "gemini-2.5-pro", NOW_MS);
+    expect(gemini).toMatchObject({ remainingPercent: 23, label: "Gemini Models · Weekly" });
+
+    const claude = resolveModelQuotaIndicator(limits, "claude-sonnet-4-6", NOW_MS);
+    expect(claude).toMatchObject({
+      remainingPercent: 16,
+      label: "Claude and GPT models · Weekly",
+    });
+  });
 });
