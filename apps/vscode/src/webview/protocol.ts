@@ -53,6 +53,9 @@ export const PanelMessage = Schema.Union([
     type: Schema.Literal("openUsage"),
   }),
   Schema.Struct({
+    type: Schema.Literal("openFolder"),
+  }),
+  Schema.Struct({
     type: Schema.Literal("openSplit"),
     environmentId: EnvironmentId,
     threadId: ThreadId,

@@ -6,6 +6,8 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { isElectron } from "../env";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { usePrimaryEnvironmentId } from "../state/environments";
+import { vs3OpenFolder } from "../vs3CodeBridge";
+import { isVs3ExtensionWebview } from "../vs3ExtensionCapabilities";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
@@ -17,6 +19,7 @@ export function NoProjectsHero() {
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
   const scratchTargetEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
+  const vs3Webview = isVs3ExtensionWebview();
 
   return (
     <SidebarInset
@@ -34,24 +37,35 @@ export function NoProjectsHero() {
                 <T>What should we work on?</T>
               </EmptyTitle>
               <EmptyDescription>
-                {scratchTargetEnvironmentId === null
-                  ? gt`Add a project to start your first thread.`
-                  : gt`Add a project, or start without one.`}
+                {vs3Webview
+                  ? gt`Open a folder in VS Code to start.`
+                  : scratchTargetEnvironmentId === null
+                    ? gt`Add a project to start your first thread.`
+                    : gt`Add a project, or start without one.`}
               </EmptyDescription>
               <div className="mt-6 flex justify-center gap-2">
-                <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
-                  <PlusIcon className="size-4" />
-                  <T>Add project</T>
-                </Button>
-                {scratchTargetEnvironmentId === null ? null : (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
-                  >
-                    <MessageSquareDashedIcon className="size-4" />
-                    <T>Start without a project</T>
+                {vs3Webview ? (
+                  <Button size="sm" onClick={() => vs3OpenFolder()}>
+                    <PlusIcon className="size-4" />
+                    <T>Open Folder</T>
                   </Button>
+                ) : (
+                  <>
+                    <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
+                      <PlusIcon className="size-4" />
+                      <T>Add project</T>
+                    </Button>
+                    {scratchTargetEnvironmentId === null ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void startScratchThread(scratchTargetEnvironmentId)}
+                      >
+                        <MessageSquareDashedIcon className="size-4" />
+                        <T>Start without a project</T>
+                      </Button>
+                    )}
+                  </>
                 )}
               </div>
             </EmptyHeader>

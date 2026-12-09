@@ -1916,7 +1916,7 @@ export default function ChatView(props: ChatViewProps) {
         id: `wf-cancelled-${plan.workflowId}` as MessageId,
         runId: null,
         role: "assistant",
-        text: gt`_Execution plan cancelled._`,
+        text: gt`Execution plan cancelled.`,
         createdAt: plan.updatedAt,
         updatedAt: plan.updatedAt,
         streaming: false,

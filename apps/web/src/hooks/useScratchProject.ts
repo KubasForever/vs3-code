@@ -21,6 +21,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { projectEnvironment } from "~/state/projects";
+import { isVs3ExtensionWebview } from "~/vs3ExtensionCapabilities";
 import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
 
 function reportScratchFailure(title: string, error: unknown) {
@@ -44,6 +45,7 @@ export function createScratchProjectActions(input: {
   readonly handleNewThread: NewThreadHandler;
 }) {
   const scratchWorkspaceRootFor = (environmentId: EnvironmentId | null): string | null => {
+    if (isVs3ExtensionWebview()) return null;
     let environment: ScratchEnvironment | undefined;
     for (const entry of input.environments()) {
       if (entry.environmentId === environmentId) environment = entry;

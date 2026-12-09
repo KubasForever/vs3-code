@@ -11,12 +11,15 @@ export class SubscriptionCoordinator {
   readonly #workspaceSync: WorkspaceSync;
   readonly #logger: OutputLogger;
   readonly #runtimeSub: { dispose(): void };
+  readonly #workspaceSub: { dispose(): void };
 
   #activeShellSub: { dispose(): Promise<void> } | null = null;
   #activeEnvId: EnvironmentId | null = null;
   #disposed = false;
   #shellGeneration = 0;
   #checkpointRefreshInFlight = new Set<string>();
+  #hasInitialSnapshot = new Set<EnvironmentId>();
+  #attemptedRegistrationRoots = new Set<string>();
 
   constructor(
     runtime: VsCodeClientRuntime,
@@ -55,6 +58,20 @@ export class SubscriptionCoordinator {
           kind: "local-managed",
           connectionStatus: state,
         });
+      }
+    });
+
+    this.#workspaceSub = workspaceSync.onDidChange((snapshot) => {
+      const currentKeys = new Set(
+        snapshot.localFolders.map((f) => `${this.#activeEnvId ?? ""}:${f.canonicalPath}`),
+      );
+      for (const key of this.#attemptedRegistrationRoots) {
+        if (!currentKeys.has(key)) {
+          this.#attemptedRegistrationRoots.delete(key);
+        }
+      }
+      if (this.#activeEnvId) {
+        void this.ensureWorkspaceProjectsRegistered(this.#activeEnvId);
       }
     });
   }
@@ -103,10 +120,14 @@ export class SubscriptionCoordinator {
           item.kind === "project.updated" ||
           item.kind === "project.removed"
         ) {
+          if (item.kind === "snapshot") {
+            this.#hasInitialSnapshot.add(environmentId);
+          }
           this.#workspaceSync.updateEnvironmentProjects(
             environmentId,
             this.#store.getProjects(environmentId),
           );
+          void this.ensureWorkspaceProjectsRegistered(environmentId);
         }
         if (item.kind === "thread.updated" && item.location === "active") {
           void this.refreshCheckpointsForThread(environmentId, item.thread.id);
@@ -130,6 +151,39 @@ export class SubscriptionCoordinator {
       },
     });
     this.#activeShellSub = sub;
+  }
+
+  async ensureWorkspaceProjectsRegistered(environmentId: EnvironmentId): Promise<void> {
+    if (
+      this.#disposed ||
+      !this.#hasInitialSnapshot.has(environmentId) ||
+      this.#runtime.state !== "ready" ||
+      this.#runtime.activeEnvironmentId !== environmentId
+    ) {
+      return;
+    }
+    const snap = this.#workspaceSync.snapshot;
+    if (!snap.trusted || snap.unsupportedSchemes.length > 0) {
+      return;
+    }
+    const unregistered = snap.associationsByEnv.get(environmentId)?.unregisteredFolders ?? [];
+    for (const folder of unregistered) {
+      const dedupeKey = `${environmentId}:${folder.canonicalPath}`;
+      if (this.#attemptedRegistrationRoots.has(dedupeKey)) {
+        continue;
+      }
+      this.#attemptedRegistrationRoots.add(dedupeKey);
+      try {
+        await this.#workspaceSync.registerExplicitFolder(environmentId, folder, (root, title) =>
+          this.#runtime.createProject(root, title),
+        );
+      } catch (err) {
+        this.#logger.warn(
+          "SubscriptionCoordinator",
+          `Auto-registration failed for '${folder.canonicalPath}': ${String(err)}`,
+        );
+      }
+    }
   }
 
   async refreshAllCheckpoints(environmentId: EnvironmentId, maxThreads = 20): Promise<void> {
@@ -189,6 +243,7 @@ export class SubscriptionCoordinator {
   async dispose(): Promise<void> {
     this.#disposed = true;
     this.#runtimeSub.dispose();
+    this.#workspaceSub.dispose();
     await this.stopShellSubscription();
   }
 }

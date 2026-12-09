@@ -339,6 +339,9 @@ const notifyOrchestration = () => {
   openUsage() {
     postToHost({ type: "openUsage" });
   },
+  openFolder() {
+    postToHost({ type: "openFolder" });
+  },
   openSplit(environmentId, threadId) {
     postToHost({
       type: "openSplit",

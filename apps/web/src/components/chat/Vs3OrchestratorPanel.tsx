@@ -72,6 +72,14 @@ function formatStatus(status: string): string {
   return STATUS_LABELS[status] ?? status.replaceAll("_", " ");
 }
 
+function formatDuration(startedAt?: string, completedAt?: string): string | null {
+  if (!startedAt || !completedAt) return null;
+  const ms = Date.parse(completedAt) - Date.parse(startedAt);
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
 function getReasoningOptions(
   model: ServerProvider["models"][number] | undefined,
 ): ReadonlyArray<{ readonly id: string; readonly label: string }> {
@@ -264,12 +272,14 @@ const Vs3CompactPlanOverview = memo(function Vs3CompactPlanOverview({
     plan.policy === "manual" && agentSteps.some((s) => !s.providerInstanceId || !s.model);
   const exceedsBudget = agentSteps.length > plan.budget.maxAgentRuns;
   const doneCount = plan.steps.filter((s) => s.status === "completed").length;
+  const runningStep = plan.steps.find((s) => s.status === "running");
+  const progressPct = plan.steps.length > 0 ? Math.round((doneCount / plan.steps.length) * 100) : 0;
 
   return (
     <div
       data-vs3-orchestrator-panel=""
       data-vs3-workflow-card={plan.workflowId}
-      className="shrink-0 border-b border-border bg-card/40 text-xs"
+      className="relative shrink-0 border-b border-border bg-card/40 text-xs"
     >
       <div className="flex items-center justify-between gap-2 px-3 py-1.5">
         <button
@@ -290,7 +300,10 @@ const Vs3CompactPlanOverview = memo(function Vs3CompactPlanOverview({
             <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
           )}
           <span className="truncate font-medium">
-            Execution plan · {doneCount}/{plan.steps.length} steps · {formatStatus(plan.status)}
+            Execution plan · {doneCount}/{plan.steps.length} steps · {agentSteps.length}{" "}
+            {agentSteps.length === 1 ? "agent" : "agents"} ·{" "}
+            {POLICY_LABELS[plan.policy] ?? plan.policy} ·{" "}
+            {runningStep ? `Running: ${runningStep.title}` : formatStatus(plan.status)}
           </span>
         </button>
 
@@ -311,6 +324,14 @@ const Vs3CompactPlanOverview = memo(function Vs3CompactPlanOverview({
           )}
         </div>
       </div>
+      {plan.status === "running" ? (
+        <div className="h-0.5 w-full bg-border/40">
+          <div
+            className="h-full bg-primary transition-all duration-300"
+            style={{ width: `${Math.max(8, progressPct)}%` }}
+          />
+        </div>
+      ) : null}
 
       {lastError ? (
         <div className="mx-3 mb-2 rounded border border-destructive/40 bg-destructive/10 px-2 py-1 text-3xs text-destructive">
@@ -341,6 +362,10 @@ const Vs3CompactPlanOverview = memo(function Vs3CompactPlanOverview({
                       {ROLE_LABELS[step.role] ?? step.role} ·{" "}
                       {step.permissionScope === "write" ? "Write" : "Read"} ·{" "}
                       {formatStatus(step.status)}
+                      {(() => {
+                        const dur = formatDuration(step.startedAt, step.completedAt);
+                        return dur ? ` · ${dur}` : "";
+                      })()}
                     </Badge>
                     {canEdit && step.optional ? (
                       <Button
@@ -365,9 +390,16 @@ const Vs3CompactPlanOverview = memo(function Vs3CompactPlanOverview({
                     canEdit={canEdit}
                   />
                 ) : (
-                  <code className="rounded bg-muted/50 px-1.5 py-0.5 text-3xs text-muted-foreground">
-                    {step.command}
-                  </code>
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="rounded bg-muted/50 px-1.5 py-0.5 text-3xs text-muted-foreground">
+                      {step.command}
+                    </code>
+                    {step.exitCode !== undefined ? (
+                      <Badge variant="outline" size="sm">
+                        Exit {step.exitCode}
+                      </Badge>
+                    ) : null}
+                  </div>
                 )}
 
                 {step.error ? <div className="text-3xs text-destructive">{step.error}</div> : null}

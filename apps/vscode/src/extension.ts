@@ -378,18 +378,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<Vs3Cod
         await startForPanel;
       }
       const envId = clientRuntime.activeEnvironmentId;
-      const folder = workspaceSync.snapshot.localFolders[0];
-      if (
-        envId &&
-        folder?.exists &&
-        workspaceSync.getAssociatedProjectIds(envId).size === 0 &&
-        !viewStore.getProjects(envId).some((p) => p.workspaceRoot === folder.canonicalPath)
-      ) {
-        await workspaceSync
-          .registerExplicitFolder(envId, folder, (root, title) =>
-            clientRuntime.createProject(root, title),
-          )
-          .catch(() => undefined);
+      if (envId) {
+        await subscriptions.ensureWorkspaceProjectsRegistered(envId);
       }
     },
     selectThread: ({ environmentId, threadId }) => {

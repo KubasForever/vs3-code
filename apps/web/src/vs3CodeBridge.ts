@@ -38,6 +38,8 @@ export interface Vs3WorkflowStep {
   readonly toolSummaries?: ReadonlyArray<string> | undefined;
   readonly changedFiles?: ReadonlyArray<string> | undefined;
   readonly routingReason?: string | undefined;
+  readonly startedAt?: string | undefined;
+  readonly completedAt?: string | undefined;
   readonly exitCode?: number | undefined;
   readonly error?: string | undefined;
 }
@@ -78,6 +80,7 @@ interface Vs3CodeBridgeApi {
   readonly presentationMode?: Vs3PresentationMode;
   readonly openSettings?: (section?: string) => void;
   readonly openUsage?: () => void;
+  readonly openFolder?: () => void;
   readonly getOrchestrationSnapshot?: () => Vs3OrchestrationSnapshot;
   readonly subscribeOrchestration?: (
     listener: (snapshot: Vs3OrchestrationSnapshot) => void,
@@ -119,6 +122,10 @@ export function vs3OpenSettings(section?: string): void {
 
 export function vs3OpenUsage(): void {
   getBridge()?.openUsage?.();
+}
+
+export function vs3OpenFolder(): void {
+  getBridge()?.openFolder?.();
 }
 
 export function vs3GetOrchestrationSnapshot(): Vs3OrchestrationSnapshot {

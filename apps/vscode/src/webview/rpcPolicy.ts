@@ -374,18 +374,33 @@ export function isConversationCommand(command: OrchestrationV2Command): boolean 
 export function scopeShellStream(
   permitsProject: (projectId: ProjectId) => boolean,
   pinnedThread: ThreadId | undefined,
+  permitsWorkspacePath?: (workspaceRoot: string) => boolean,
 ) {
   const visibleThreads = new Set<ThreadId>();
   const visibleProjects = new Set<ProjectId>();
+  const permitsProjectOrRoot = (project: {
+    readonly id: ProjectId;
+    readonly workspaceRoot: string;
+  }) => permitsProject(project.id) || (permitsWorkspacePath?.(project.workspaceRoot) ?? false);
   const permitsThread = (thread: { readonly id: ThreadId; readonly projectId: ProjectId }) =>
-    permitsProject(thread.projectId) && (pinnedThread === undefined || pinnedThread === thread.id);
+    (permitsProject(thread.projectId) || visibleProjects.has(thread.projectId)) &&
+    (pinnedThread === undefined || pinnedThread === thread.id);
 
   return (item: OrchestrationV2ShellStreamItem): OrchestrationV2ShellStreamItem => {
     switch (item.kind) {
       case "snapshot": {
-        const threads = item.snapshot.threads.filter(permitsThread);
-        const archivedThreads = item.snapshot.archivedThreads.filter(permitsThread);
-        const projects = item.snapshot.projects.filter((project) => permitsProject(project.id));
+        const projects = item.snapshot.projects.filter(permitsProjectOrRoot);
+        const permittedProjectIds = new Set(projects.map((p) => p.id));
+        const threads = item.snapshot.threads.filter(
+          (thread) =>
+            (permitsProject(thread.projectId) || permittedProjectIds.has(thread.projectId)) &&
+            (pinnedThread === undefined || pinnedThread === thread.id),
+        );
+        const archivedThreads = item.snapshot.archivedThreads.filter(
+          (thread) =>
+            (permitsProject(thread.projectId) || permittedProjectIds.has(thread.projectId)) &&
+            (pinnedThread === undefined || pinnedThread === thread.id),
+        );
         visibleThreads.clear();
         visibleProjects.clear();
         for (const thread of [...threads, ...archivedThreads]) visibleThreads.add(thread.id);
@@ -402,7 +417,7 @@ export function scopeShellStream(
         };
       }
       case "project.updated":
-        if (permitsProject(item.project.id)) {
+        if (permitsProjectOrRoot(item.project)) {
           visibleProjects.add(item.project.id);
           return item;
         }

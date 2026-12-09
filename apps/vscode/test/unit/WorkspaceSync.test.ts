@@ -6,6 +6,7 @@ import { EnvironmentId, ProjectId, type OrchestrationProjectShell } from "@t3too
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { OutputLogger } from "../../src/diagnostics/OutputLogger.ts";
+import { scopeShellStream } from "../../src/webview/rpcPolicy.ts";
 import { SecretRedactor } from "../../src/diagnostics/Redactor.ts";
 import {
   TrustGuard,
@@ -190,5 +191,23 @@ describe("WorkspaceSync", () => {
     } finally {
       h.dispose();
     }
+  });
+
+  it("permits newly registered workspace projects in scopeShellStream without race while isolating other roots", () => {
+    const allowedRoot = "/workspace/open-folder";
+    const mapItem = scopeShellStream(
+      () => false,
+      undefined,
+      (root) => root === allowedRoot,
+    );
+
+    const allowedProj = makeProject("p-open", "open-folder", allowedRoot);
+    const foreignProj = makeProject("p-other", "other-folder", "/workspace/other-folder");
+
+    const allowedEvent = mapItem({ kind: "project.updated", project: allowedProj } as never);
+    expect(allowedEvent).toEqual({ kind: "project.updated", project: allowedProj });
+
+    const foreignEvent = mapItem({ kind: "project.updated", project: foreignProj } as never);
+    expect((foreignEvent as { kind: string }).kind).not.toBe("project.updated");
   });
 });

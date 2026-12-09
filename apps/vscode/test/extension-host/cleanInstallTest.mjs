@@ -1491,6 +1491,13 @@ try {
         .first()
         .waitFor({ timeout: 10_000 });
       await screenshot(session1.page, "showcase-reasoning-tools-math");
+      await sidebarFrame.locator("body").evaluate(() => {
+        const raw = window.localStorage.getItem("t3code:client-settings:v1");
+        const parsed = raw ? JSON.parse(raw) : {};
+        parsed.mathRenderingEnabled = true;
+        window.localStorage.setItem("t3code:client-settings:v1", JSON.stringify(parsed));
+        window.dispatchEvent(new StorageEvent("storage", { key: "t3code:client-settings:v1" }));
+      });
       console.log(
         "[vs3-install] B07+B08 Showcase reasoning, tool calls, and math source (mathRenderingEnabled=false) verified",
       );
@@ -1595,11 +1602,21 @@ try {
         .waitFor({ timeout: 10_000 });
       await screenshot(session1.page, "orchestrator-cancelled");
 
-      // New thread in Orchestrator mode must start clean
+      // New thread in Orchestrator mode must start clean & workspace-native (no project onboarding)
       await sidebarFrame.locator('[data-vs3-action="new-conversation"]').first().click();
       await sidebarFrame
         .locator("[data-vs3-orchestrator-panel]")
         .waitFor({ state: "hidden", timeout: 10_000 });
+      const bodyText = await sidebarFrame.locator("body").innerText();
+      if (
+        /Add a project to start|Choose a project above to start a thread|Unknown request tag: projects\.ensureScratch/i.test(
+          bodyText,
+        )
+      ) {
+        throw new Error(
+          `Unexpected standalone project onboarding in VS3 Code: ${bodyText.slice(0, 300)}`,
+        );
+      }
       await screenshot(session1.page, "orchestrator-new-thread-clean");
 
       // Switch back to Single Agent

@@ -336,7 +336,11 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
         client[ORCH.subscribeShell](
           requestCompletionMarker === undefined ? {} : { requestCompletionMarker },
         ),
-      ).pipe(Stream.map(scopeShellStream(policy.permitsProject, policy.threadId))),
+      ).pipe(
+        Stream.map(
+          scopeShellStream(policy.permitsProject, policy.threadId, policy.permitsWorkspacePath),
+        ),
+      ),
     [ORCH.getThreadProjection]: ({ threadId }) => verifyThread(threadId),
     [ORCH.subscribeThread]: (query) =>
       Stream.unwrap(
@@ -481,6 +485,7 @@ export const openPanelRpcSession = Effect.fn("VS3Code.openPanelRpcSession")(func
       );
       return publicSettings(updated, policy.permitsProject, canManageProviders());
     }),
+    [WS.projectsEnsureScratch]: () => denied(),
     [WS.projectsMutate]: (mutation) => {
       const required = projectMutationScopes(
         mutation,

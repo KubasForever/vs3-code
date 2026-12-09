@@ -50,6 +50,8 @@ import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 import { TriageDraftHero } from "./TriageDraftHero";
+import { vs3OpenFolder } from "~/vs3CodeBridge";
+import { isVs3ExtensionWebview } from "~/vs3ExtensionCapabilities";
 
 const ADD_PROJECT_VALUE = "add-project";
 
@@ -373,6 +375,14 @@ export function DraftHeroHeadline({
             <T>
               <Var>{projectSelector}</Var> to start
             </T>
+          ) : isVs3ExtensionWebview() ? (
+            <button
+              type="button"
+              className="cursor-pointer underline decoration-border underline-offset-4 hover:text-primary"
+              onClick={() => vs3OpenFolder()}
+            >
+              <T>Open a folder to start</T>
+            </button>
           ) : (
             <T>Add a project to start</T>
           )}

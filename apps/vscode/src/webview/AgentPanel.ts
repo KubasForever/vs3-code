@@ -662,6 +662,10 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
           });
           return;
         }
+        case "openFolder": {
+          void vscode.commands.executeCommand("workbench.action.files.openFolder");
+          return;
+        }
         case "openSplit": {
           if (!initializedEnvironment || initializedEnvironment !== runtime.activeEnvironmentId)
             return;
