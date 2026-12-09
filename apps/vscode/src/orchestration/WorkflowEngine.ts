@@ -1,10 +1,14 @@
 import * as NodeCrypto from "node:crypto";
-import type { ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import type { ProviderDriverKind, ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
 import {
   DEFAULT_EXECUTION_BUDGET,
+  extractBudgetConstraint,
   isTerminalWorkflowStatus,
   validateWorkflowPlan,
   type ExecutionBudget,
+  type OrchestrationPreferences,
   type OrchestrationRole,
   type RoutingPolicy,
   type StepPermissionScope,
@@ -38,13 +42,19 @@ export interface DeterministicExecutionResult {
   readonly outputSummary: string;
 }
 
+export interface StructuredDeterministicCommand {
+  readonly executable: string;
+  readonly args: ReadonlyArray<string>;
+}
+
 export interface WorkflowEngineDeps {
   readonly store: WorkflowStore;
   readonly getProviders: () => ReadonlyArray<ServerProvider>;
+  readonly getPreferences?: (() => OrchestrationPreferences) | undefined;
   readonly executeAgentStep: (request: AgentExecutionRequest) => Promise<AgentExecutionResult>;
   readonly executeDeterministicStep: (
     workspaceRoot: string,
-    command: string,
+    command: StructuredDeterministicCommand,
   ) => Promise<DeterministicExecutionResult>;
   readonly interruptThread?: ((threadId: string) => Promise<void>) | undefined;
   readonly allocateWorktree?:
@@ -54,22 +64,98 @@ export interface WorkflowEngineDeps {
   readonly onDidChange?: ((plan: WorkflowPlan) => void) | undefined;
 }
 
-const ALLOWED_DETERMINISTIC_PREFIXES = [
-  "vp test",
-  "vp run",
-  "pnpm test",
-  "npm test",
-  "git diff",
-  "git status",
-  "shasum",
-] as const;
+const ALLOWED_EXECUTABLES = new Set(["vp", "pnpm", "npm", "npx", "git", "shasum"]);
+const DISALLOWED_GIT_SUBCOMMANDS = new Set([
+  "push",
+  "reset",
+  "checkout",
+  "clean",
+  "rebase",
+  "merge",
+  "cherry-pick",
+  "commit",
+  "add",
+  "rm",
+]);
+
+/**
+ * Parses and validates a deterministic verification command into structured `(executable, args)`
+ * without invoking a shell. Rejects metacharacters, path traversal, dangerous flags, and
+ * mutating git/package subcommands.
+ */
+export function parseStructuredDeterministicCommand(
+  command: string,
+): StructuredDeterministicCommand | null {
+  const trimmed = command.trim();
+  if (!trimmed || /[;&|`$<>\\!\n\r]/.test(trimmed)) return null;
+  const parts = trimmed.split(/\s+/);
+  const executable = parts[0];
+  const args = parts.slice(1);
+  if (!executable || !ALLOWED_EXECUTABLES.has(executable)) return null;
+  for (const arg of args) {
+    if (arg.includes("..") || arg === "--exec" || arg === "-c" || arg === "--upload-pack") {
+      return null;
+    }
+  }
+  if (executable === "git") {
+    const sub = args[0];
+    if (!sub || DISALLOWED_GIT_SUBCOMMANDS.has(sub)) return null;
+    if (sub !== "status" && sub !== "diff" && sub !== "log" && sub !== "rev-parse") return null;
+  }
+  if (executable === "vp") {
+    const sub = args[0];
+    if (sub !== "test" && sub !== "run") return null;
+  }
+  if (executable === "pnpm" || executable === "npm") {
+    const sub = args[0];
+    if (sub !== "test" && sub !== "run") return null;
+  }
+  if (executable === "npx") {
+    const sub = args[0];
+    if (sub !== "vitest" && sub !== "tsc") return null;
+  }
+  return { executable, args };
+}
 
 export function isAllowlistedDeterministicCommand(command: string): boolean {
-  const trimmed = command.trim();
-  if (/[;&|`$<>]/.test(trimmed)) return false;
-  return ALLOWED_DETERMINISTIC_PREFIXES.some(
-    (prefix) => trimmed === prefix || trimmed.startsWith(`${prefix} `),
-  );
+  return parseStructuredDeterministicCommand(command) !== null;
+}
+
+/**
+ * Inspects workspace manifests to propose an actual test/verification command
+ * rather than falling back to `git status --short` when tests are requested.
+ */
+export function discoverVerificationCommand(workspaceRoot: string, task: string): string {
+  const wantsTests = /\b(unit\s+tests?|test\s+suite|tests?|vitest|jest|typecheck)\b/i.test(task);
+  const pkgPath = NodePath.join(workspaceRoot, "package.json");
+  if (NodeFS.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(NodeFS.readFileSync(pkgPath, "utf8")) as {
+        readonly scripts?: Readonly<Record<string, string>>;
+        readonly packageManager?: string;
+        readonly devDependencies?: Readonly<Record<string, string>>;
+        readonly dependencies?: Readonly<Record<string, string>>;
+      };
+      const scripts = pkg.scripts ?? {};
+      const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+      if (wantsTests) {
+        if ("vite-plus" in deps || pkg.packageManager?.startsWith("vp")) {
+          return "vp test run";
+        }
+        if (scripts.test && !scripts.test.includes("no test specified")) {
+          if (pkg.packageManager?.startsWith("pnpm")) return "pnpm test";
+          return "npm test";
+        }
+        if ("vitest" in deps) return "npx vitest run";
+      }
+      if ("typecheck" in scripts) {
+        return pkg.packageManager?.startsWith("pnpm") ? "pnpm run typecheck" : "npm run typecheck";
+      }
+    } catch {
+      // Ignore invalid package.json
+    }
+  }
+  return wantsTests ? "npx vitest run" : "git status --short";
 }
 
 /**
@@ -80,13 +166,16 @@ export function classifyTaskComplexity(task: string): TaskComplexity {
   const wordCount = task.trim().split(/\s+/).length;
   if (
     wordCount >= 18 ||
-    /\b(refactor|architecture|multi-file|migrate|review|end-to-end|orchestrat|suite|parallel)\b/.test(
+    /\b(refactor|architecture|multi-file|migrate|review|end-to-end|orchestrat|suite|parallel|independently\s+review)\b/.test(
       normalized,
     )
   ) {
     return "complex";
   }
-  if (wordCount >= 7 || /\b(fix|implement|add|update|test|verify|bug|feature)\b/.test(normalized)) {
+  if (
+    wordCount >= 7 ||
+    /\b(fix|implement|add|update|test|verify|bug|feature|utility)\b/.test(normalized)
+  ) {
     return "standard";
   }
   return "simple";
@@ -106,6 +195,11 @@ export class WorkflowEngine {
     return plan;
   }
 
+  #mutatePlan(workflowId: string, updater: (current: WorkflowPlan) => WorkflowPlan): WorkflowPlan {
+    const current = this.#deps.store.get(workflowId)!;
+    return this.#emit(updater(current));
+  }
+
   createPlan(input: {
     readonly workspaceRoot: string;
     readonly environmentId: string;
@@ -121,26 +215,56 @@ export class WorkflowEngine {
       | undefined;
   }): WorkflowPlan {
     const now = new Date().toISOString();
-    const policy = input.policy ?? "balanced";
+    const prefs = this.#deps.getPreferences?.();
+    const policy = input.policy ?? prefs?.defaultPolicy ?? "balanced";
     const permissionPolicy = input.permissionPolicy ?? "write";
-    const budget: ExecutionBudget = { ...DEFAULT_EXECUTION_BUDGET, ...input.budget };
+    const extractedMaxRuns = extractBudgetConstraint(input.task);
+
+    const baseBudget: ExecutionBudget = {
+      ...DEFAULT_EXECUTION_BUDGET,
+      ...(prefs
+        ? {
+            maxAgentRuns: prefs.maxAgentRuns,
+            maxRetries: prefs.maxRetries,
+            maxParallelAgents: prefs.maxParallelAgents,
+            quotaReservePercent: prefs.quotaReservePercent,
+            allowCrossProviderHandoff: prefs.allowCrossProviderHandoff,
+            ...(prefs.allowedProviders.length > 0
+              ? { allowedProviders: prefs.allowedProviders }
+              : {}),
+            ...(prefs.allowedModels.length > 0 ? { allowedModels: prefs.allowedModels } : {}),
+          }
+        : {}),
+      ...input.budget,
+      ...(extractedMaxRuns !== null && input.budget?.maxAgentRuns === undefined
+        ? { maxAgentRuns: extractedMaxRuns }
+        : {}),
+    };
+
     const complexity = input.complexityOverride ?? classifyTaskComplexity(input.task);
     const providers = this.#deps.getProviders();
 
-    const routeStep = (role: OrchestrationRole, needsReasoning: boolean) =>
+    const routeStep = (
+      role: OrchestrationRole,
+      needsReasoning: boolean,
+      preferDifferentFrom?: { readonly instanceId: ProviderInstanceId; readonly model: string },
+    ) =>
       selectModelForRole({
         providers,
         role,
         requiredCapabilities: { reasoning: needsReasoning },
         policy,
-        budget,
+        budget: baseBudget,
+        preferences: prefs,
+        preferDifferentFrom,
       });
 
-    const steps: WorkflowStep[] = [];
     const verifyCmd =
       input.verificationCommand && isAllowlistedDeterministicCommand(input.verificationCommand)
         ? input.verificationCommand
-        : "git status --short";
+        : discoverVerificationCommand(input.workspaceRoot, input.task);
+
+    const steps: WorkflowStep[] = [];
 
     if (input.parallelSubtasks && input.parallelSubtasks.length > 0) {
       const implIds: string[] = [];
@@ -159,6 +283,7 @@ export class WorkflowEngine {
           providerInstanceId: route.selected?.instanceId,
           driverKind: route.selected?.driver,
           model: route.selected?.model,
+          modelDisplayName: route.selected?.modelDisplayName,
           routingReason: route.selected?.reason ?? route.rejectedReasons.join("; "),
           expectedOutputs: ["Implementation changes"],
           verificationCriteria: ["Changes match task requirements"],
@@ -168,7 +293,7 @@ export class WorkflowEngine {
       });
       steps.push({
         id: "verify-deterministic",
-        title: "Run deterministic verification",
+        title: "Run verification suite",
         role: "test_executor",
         kind: "deterministic",
         dependsOn: implIds,
@@ -193,14 +318,20 @@ export class WorkflowEngine {
         providerInstanceId: route.selected?.instanceId,
         driverKind: route.selected?.driver,
         model: route.selected?.model,
+        modelDisplayName: route.selected?.modelDisplayName,
         routingReason: route.selected?.reason ?? route.rejectedReasons.join("; "),
         expectedOutputs: ["Task result"],
         verificationCriteria: ["Task completed"],
         status: "awaiting_approval",
         retryCount: 0,
       });
-    } else if (complexity === "standard") {
+    } else if (
+      complexity === "standard" ||
+      (policy === "quota_saver" && !/\breview\b/i.test(input.task)) ||
+      baseBudget.maxAgentRuns <= 2
+    ) {
       const implRoute = routeStep("implementer", false);
+      const canReview = baseBudget.maxAgentRuns >= 2 && /\breview\b/i.test(input.task);
       steps.push(
         {
           id: "implement",
@@ -213,69 +344,121 @@ export class WorkflowEngine {
           providerInstanceId: implRoute.selected?.instanceId,
           driverKind: implRoute.selected?.driver,
           model: implRoute.selected?.model,
+          modelDisplayName: implRoute.selected?.modelDisplayName,
           routingReason: implRoute.selected?.reason ?? implRoute.rejectedReasons.join("; "),
-          expectedOutputs: ["Code changes"],
+          expectedOutputs: ["Code and tests"],
           verificationCriteria: ["Implementation matches request"],
           status: "awaiting_approval",
           retryCount: 0,
         },
         {
           id: "verify",
-          title: "Run deterministic verification",
+          title: "Run verification suite",
           role: "test_executor",
           kind: "deterministic",
           dependsOn: ["implement"],
           permissionScope: "read",
           requiredCapabilities: {},
           command: verifyCmd,
-          expectedOutputs: ["Command output"],
+          expectedOutputs: ["Test output"],
           verificationCriteria: ["Exit code 0"],
           status: "awaiting_approval",
           retryCount: 0,
         },
       );
+      if (canReview) {
+        const implChoice = implRoute.selected
+          ? { instanceId: implRoute.selected.instanceId, model: implRoute.selected.model }
+          : undefined;
+        const revRoute = routeStep("reviewer", true, implChoice);
+        const independence =
+          revRoute.selected &&
+          implChoice &&
+          (revRoute.selected.instanceId !== implChoice.instanceId ||
+            revRoute.selected.model !== implChoice.model)
+            ? "cross_model"
+            : "separate_run_same_model";
+        steps.push({
+          id: "review",
+          title: "Independent review",
+          role: "reviewer",
+          kind: "agent",
+          dependsOn: ["verify"],
+          permissionScope: "read",
+          requiredCapabilities: { reasoning: true },
+          optional: true,
+          reviewIndependence: revRoute.selected ? independence : undefined,
+          providerInstanceId: revRoute.selected?.instanceId,
+          driverKind: revRoute.selected?.driver,
+          model: revRoute.selected?.model,
+          modelDisplayName: revRoute.selected?.modelDisplayName,
+          routingReason: revRoute.selected?.reason ?? revRoute.rejectedReasons.join("; "),
+          expectedOutputs: ["Review findings"],
+          verificationCriteria: ["No confirmed defects"],
+          status: "awaiting_approval",
+          retryCount: 0,
+        });
+      }
     } else {
-      const planRoute = routeStep("planner", false);
+      // Complex task: if maxAgentRuns >= 3, include planner + implement + verify + reviewer (capped cleanly)
+      const includePlanner = baseBudget.maxAgentRuns >= 3;
+      const planRoute = includePlanner ? routeStep("planner", false) : undefined;
       const implRoute = routeStep("implementer", true);
-      const revRoute = routeStep("reviewer", true);
-      steps.push(
-        {
+      const implChoice = implRoute.selected
+        ? { instanceId: implRoute.selected.instanceId, model: implRoute.selected.model }
+        : undefined;
+      const revRoute = routeStep("reviewer", true, implChoice);
+      const independence =
+        revRoute.selected &&
+        implChoice &&
+        (revRoute.selected.instanceId !== implChoice.instanceId ||
+          revRoute.selected.model !== implChoice.model)
+          ? "cross_model"
+          : "separate_run_same_model";
+
+      if (includePlanner && planRoute) {
+        steps.push({
           id: "plan",
-          title: "Analyze requirements & plan",
+          title: "Plan requirements & tests",
           role: "planner",
           kind: "agent",
           dependsOn: [],
           permissionScope: "read",
           requiredCapabilities: {},
+          optional: true,
           providerInstanceId: planRoute.selected?.instanceId,
           driverKind: planRoute.selected?.driver,
           model: planRoute.selected?.model,
+          modelDisplayName: planRoute.selected?.modelDisplayName,
           routingReason: planRoute.selected?.reason ?? planRoute.rejectedReasons.join("; "),
           expectedOutputs: ["Scoped execution plan"],
           verificationCriteria: ["Target files identified"],
           status: "awaiting_approval",
           retryCount: 0,
-        },
+        });
+      }
+      steps.push(
         {
           id: "implement",
-          title: "Implement changes",
+          title: "Implement changes & tests",
           role: "implementer",
           kind: "agent",
-          dependsOn: ["plan"],
+          dependsOn: includePlanner ? ["plan"] : [],
           permissionScope: permissionPolicy,
           requiredCapabilities: { reasoning: true },
           providerInstanceId: implRoute.selected?.instanceId,
           driverKind: implRoute.selected?.driver,
           model: implRoute.selected?.model,
+          modelDisplayName: implRoute.selected?.modelDisplayName,
           routingReason: implRoute.selected?.reason ?? implRoute.rejectedReasons.join("; "),
-          expectedOutputs: ["Updated files"],
+          expectedOutputs: ["Updated files and unit tests"],
           verificationCriteria: ["Acceptance criteria satisfied"],
           status: "awaiting_approval",
           retryCount: 0,
         },
         {
           id: "verify",
-          title: "Run deterministic verification",
+          title: "Run verification suite",
           role: "test_executor",
           kind: "deterministic",
           dependsOn: ["implement"],
@@ -289,15 +472,18 @@ export class WorkflowEngine {
         },
         {
           id: "review",
-          title: "Independent read-only review",
+          title: "Independent review",
           role: "reviewer",
           kind: "agent",
           dependsOn: ["verify"],
           permissionScope: "read",
           requiredCapabilities: { reasoning: true },
+          optional: true,
+          reviewIndependence: revRoute.selected ? independence : undefined,
           providerInstanceId: revRoute.selected?.instanceId,
           driverKind: revRoute.selected?.driver,
           model: revRoute.selected?.model,
+          modelDisplayName: revRoute.selected?.modelDisplayName,
           routingReason: revRoute.selected?.reason ?? revRoute.rejectedReasons.join("; "),
           expectedOutputs: ["Review findings"],
           verificationCriteria: ["No confirmed defects"],
@@ -306,6 +492,15 @@ export class WorkflowEngine {
         },
       );
     }
+
+    const agentCount = steps.filter((s) => s.kind === "agent").length;
+    const budget: ExecutionBudget = {
+      ...baseBudget,
+      maxRetries: Math.min(
+        baseBudget.maxRetries,
+        Math.max(0, baseBudget.maxAgentRuns - agentCount),
+      ),
+    };
 
     const plan: WorkflowPlan = {
       workflowId: `wf-${NodeCrypto.randomUUID().slice(0, 8)}`,
@@ -326,11 +521,95 @@ export class WorkflowEngine {
       usedRetries: 0,
     };
 
-    const validation = validateWorkflowPlan(plan);
-    if (!validation.valid) {
-      throw new Error(`Invalid generated workflow plan: ${validation.errors.join("; ")}`);
-    }
     return this.#emit(plan);
+  }
+
+  /**
+   * Edits a pre-approval workflow plan (step assignments, reasoning effort, budget, or removing
+   * an optional step). Invalidates prior approval and re-validates.
+   */
+  updatePlan(
+    workflowId: string,
+    patch: {
+      readonly policy?: RoutingPolicy | undefined;
+      readonly budget?: Partial<ExecutionBudget> | undefined;
+      readonly stepAssignments?:
+        | Readonly<
+            Record<
+              string,
+              {
+                readonly providerInstanceId: ProviderInstanceId;
+                readonly driverKind: ProviderDriverKind;
+                readonly model: string;
+                readonly modelDisplayName?: string | undefined;
+                readonly reasoningEffort?: string | undefined;
+              }
+            >
+          >
+        | undefined;
+      readonly removeStepId?: string | undefined;
+      readonly verificationCommand?: string | undefined;
+    },
+  ): WorkflowPlan {
+    const existing = this.#deps.store.get(workflowId);
+    if (!existing) throw new Error(`Unknown workflow: ${workflowId}`);
+    if (existing.status === "running" || existing.status === "completed") {
+      throw new Error(`Cannot edit workflow in "${existing.status}" state.`);
+    }
+
+    let nextSteps = [...existing.steps];
+    if (patch.removeStepId) {
+      const target = nextSteps.find((s) => s.id === patch.removeStepId);
+      if (target?.optional) {
+        nextSteps = nextSteps
+          .filter((s) => s.id !== patch.removeStepId)
+          .map((s) => ({
+            ...s,
+            dependsOn: s.dependsOn.flatMap((d) =>
+              d === patch.removeStepId ? target.dependsOn : [d],
+            ),
+          }));
+      }
+    }
+
+    if (patch.stepAssignments) {
+      nextSteps = nextSteps.map((s) => {
+        const assign = patch.stepAssignments![s.id];
+        if (!assign) return s;
+        return {
+          ...s,
+          providerInstanceId: assign.providerInstanceId,
+          driverKind: assign.driverKind,
+          model: assign.model,
+          modelDisplayName: assign.modelDisplayName ?? assign.model,
+          reasoningEffort: assign.reasoningEffort,
+          routingReason: `Assigned by user (${assign.modelDisplayName ?? assign.model}).`,
+        };
+      });
+    }
+
+    if (patch.verificationCommand) {
+      if (!isAllowlistedDeterministicCommand(patch.verificationCommand)) {
+        throw new Error(
+          `Rejected non-allowlisted verification command: ${patch.verificationCommand}`,
+        );
+      }
+      nextSteps = nextSteps.map((s) =>
+        s.kind === "deterministic" ? { ...s, command: patch.verificationCommand } : s,
+      );
+    }
+
+    const nextPlan: WorkflowPlan = {
+      ...existing,
+      policy: patch.policy ?? existing.policy,
+      budget: { ...existing.budget, ...patch.budget },
+      steps: nextSteps,
+      approvedAt: undefined,
+      status: "awaiting_approval",
+      updatedAt: new Date().toISOString(),
+    };
+
+    return this.#emit(nextPlan);
   }
 
   approveAndRun(
@@ -344,12 +623,6 @@ export class WorkflowEngine {
     if (!existing) throw new Error(`Unknown workflow: ${workflowId}`);
     this.#deps.assertAuthorized?.(existing.permissionPolicy);
 
-    const validation = validateWorkflowPlan(existing);
-    if (!validation.valid) {
-      throw new Error(`Cannot approve invalid workflow: ${validation.errors.join("; ")}`);
-    }
-
-    const now = new Date().toISOString();
     const updatedSteps = existing.steps.map((step) => {
       const override = overrides?.get(step.id);
       return {
@@ -359,15 +632,27 @@ export class WorkflowEngine {
       };
     });
 
-    const approved: WorkflowPlan = {
+    const candidate: WorkflowPlan = {
       ...existing,
       steps: updatedSteps,
       status: "queued",
-      approvedAt: existing.approvedAt ?? now,
-      updatedAt: now,
+      approvedAt: existing.approvedAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
-    this.#emit(approved);
-    return this.#runLoop(workflowId);
+
+    const validation = validateWorkflowPlan(candidate);
+    if (!validation.valid) {
+      throw new Error(`Cannot approve invalid workflow: ${validation.errors.join("; ")}`);
+    }
+
+    if (!this.#deps.store.acquireRunLock(workflowId)) {
+      throw new Error(`Workflow ${workflowId} is already locked by another window or process.`);
+    }
+
+    this.#emit(candidate);
+    return this.#runLoop(workflowId).finally(() => {
+      this.#deps.store.releaseRunLock(workflowId);
+    });
   }
 
   pause(workflowId: string): WorkflowPlan {
@@ -387,6 +672,9 @@ export class WorkflowEngine {
       );
     }
     this.#deps.assertAuthorized?.(plan.permissionPolicy);
+    if (!this.#deps.store.acquireRunLock(workflowId)) {
+      throw new Error(`Workflow ${workflowId} is already locked by another window or process.`);
+    }
     const nextSteps = plan.steps.map((s) =>
       s.status === "paused" ? { ...s, status: "queued" as const } : s,
     );
@@ -396,7 +684,9 @@ export class WorkflowEngine {
       status: "running",
       updatedAt: new Date().toISOString(),
     });
-    return this.#runLoop(workflowId);
+    return this.#runLoop(workflowId).finally(() => {
+      this.#deps.store.releaseRunLock(workflowId);
+    });
   }
 
   async cancel(workflowId: string): Promise<WorkflowPlan> {
@@ -470,7 +760,6 @@ export class WorkflowEngine {
         });
       }
 
-      // Write-isolation rule: at most 1 write step on the shared checkout unless worktree isolation is allocated.
       const batch: WorkflowStep[] = [];
       let writeInSharedCheckout = false;
       for (const candidate of ready) {
@@ -484,7 +773,6 @@ export class WorkflowEngine {
         batch.push(candidate);
       }
 
-      // Execute batch concurrently
       await Promise.all(batch.map((step) => this.#executeSingleStep(workflowId, step.id)));
     }
   }
@@ -495,7 +783,8 @@ export class WorkflowEngine {
     if (!step || step.status === "completed") return;
 
     if (step.kind === "deterministic") {
-      if (!step.command || !isAllowlistedDeterministicCommand(step.command)) {
+      const parsed = step.command ? parseStructuredDeterministicCommand(step.command) : null;
+      if (!parsed) {
         this.#updateStep(workflowId, stepId, {
           status: "failed",
           error: `Rejected non-allowlisted deterministic command: ${step.command ?? ""}`,
@@ -506,7 +795,7 @@ export class WorkflowEngine {
         status: "running",
         startedAt: new Date().toISOString(),
       });
-      const res = await this.#deps.executeDeterministicStep(plan.workspaceRoot, step.command);
+      const res = await this.#deps.executeDeterministicStep(plan.workspaceRoot, parsed);
       const current = this.#deps.store.get(workflowId)!;
       this.#emit({
         ...current,
@@ -528,11 +817,12 @@ export class WorkflowEngine {
       return;
     }
 
-    // Agent step: check budget before invoking inference
-    if (plan.usedAgentRuns >= plan.budget.maxAgentRuns) {
+    // Atomic budget reservation BEFORE invoking inference so concurrent steps cannot exceed maxAgentRuns.
+    const latestBeforeWorktree = this.#deps.store.get(workflowId)!;
+    if (latestBeforeWorktree.usedAgentRuns >= latestBeforeWorktree.budget.maxAgentRuns) {
       this.#updateStep(workflowId, stepId, {
         status: "blocked",
-        error: `Execution budget exhausted: maxAgentRuns (${plan.budget.maxAgentRuns}) reached.`,
+        error: `Execution budget exhausted: maxAgentRuns (${latestBeforeWorktree.budget.maxAgentRuns}) reached.`,
       });
       return;
     }
@@ -545,8 +835,9 @@ export class WorkflowEngine {
         providers,
         role: step.role,
         requiredCapabilities: step.requiredCapabilities,
-        policy: plan.policy,
-        budget: plan.budget,
+        policy: latestBeforeWorktree.policy,
+        budget: latestBeforeWorktree.budget,
+        preferences: this.#deps.getPreferences?.(),
       });
       if (!route.selected) {
         this.#updateStep(workflowId, stepId, {
@@ -564,36 +855,68 @@ export class WorkflowEngine {
       step.permissionScope === "write" &&
       !worktreePath &&
       this.#deps.allocateWorktree &&
-      plan.steps.filter((s) => s.status === "running" && s.permissionScope === "write").length > 0
+      latestBeforeWorktree.steps.filter(
+        (s) => s.status === "running" && s.permissionScope === "write",
+      ).length > 0
     ) {
       worktreePath = (await this.#deps.allocateWorktree(workflowId, stepId)) ?? undefined;
     }
 
-    const completedSummaries = plan.steps
+    let budgetExhausted = false;
+    const reserved = this.#mutatePlan(workflowId, (current) => {
+      if (current.usedAgentRuns >= current.budget.maxAgentRuns) {
+        budgetExhausted = true;
+        return {
+          ...current,
+          steps: current.steps.map((s) =>
+            s.id === stepId
+              ? {
+                  ...s,
+                  status: "blocked" as const,
+                  error: `Execution budget exhausted: maxAgentRuns (${current.budget.maxAgentRuns}) reached.`,
+                }
+              : s,
+          ),
+          updatedAt: new Date().toISOString(),
+        };
+      }
+      return {
+        ...current,
+        usedAgentRuns: current.usedAgentRuns + 1,
+        steps: current.steps.map((s) =>
+          s.id === stepId
+            ? {
+                ...s,
+                status: "running" as const,
+                providerInstanceId: instanceId,
+                model,
+                worktreePath,
+                startedAt: new Date().toISOString(),
+              }
+            : s,
+        ),
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    if (budgetExhausted) return;
+
+    const completedSummaries = reserved.steps
       .filter((s) => s.status === "completed" && s.outputSummary)
       .map((s) => ({ stepId: s.id, summary: s.outputSummary! }));
-    const relevantFiles = plan.steps.flatMap((s) => s.changedFiles ?? []);
-    const diffRef = plan.steps.findLast((s) => s.diffRef)?.diffRef;
-    const testEvidence = plan.steps.findLast(
+    const relevantFiles = reserved.steps.flatMap((s) => s.changedFiles ?? []);
+    const diffRef = reserved.steps.findLast((s) => s.diffRef)?.diffRef;
+    const testEvidence = reserved.steps.findLast(
       (s) => s.kind === "deterministic" && s.outputSummary,
     )?.outputSummary;
 
     const prompt = buildRoleContextHandoff({
-      originalTask: plan.originalTask,
+      originalTask: reserved.originalTask,
       role: step.role,
       verificationCriteria: step.verificationCriteria,
       completedSummaries,
       relevantFiles,
       diffRef,
       testEvidence,
-    });
-
-    this.#updateStep(workflowId, stepId, {
-      status: "running",
-      providerInstanceId: instanceId,
-      model,
-      worktreePath,
-      startedAt: new Date().toISOString(),
     });
 
     try {
@@ -609,7 +932,6 @@ export class WorkflowEngine {
       if (current.status === "cancelled" || current.status === "paused") return;
       this.#emit({
         ...current,
-        usedAgentRuns: current.usedAgentRuns + 1,
         steps: current.steps.map((s) =>
           s.id === stepId
             ? {
@@ -636,10 +958,10 @@ export class WorkflowEngine {
     } catch (error) {
       const current = this.#deps.store.get(workflowId)!;
       const latestStep = current.steps.find((s) => s.id === stepId)!;
-      // Bounded fallback to an alternative eligible provider if permitted
       if (
         latestStep.retryCount < current.budget.maxRetries &&
         current.usedRetries < current.budget.maxRetries &&
+        current.usedAgentRuns < current.budget.maxAgentRuns &&
         current.budget.allowCrossProviderHandoff !== false
       ) {
         const fallback = selectModelForRole({
@@ -648,12 +970,12 @@ export class WorkflowEngine {
           requiredCapabilities: step.requiredCapabilities,
           policy: current.policy,
           budget: current.budget,
+          preferences: this.#deps.getPreferences?.(),
           excludeInstanceIds: new Set([instanceId]),
         });
         if (fallback.selected) {
           this.#emit({
             ...current,
-            usedAgentRuns: current.usedAgentRuns + 1,
             usedRetries: current.usedRetries + 1,
             steps: current.steps.map((s) =>
               s.id === stepId
@@ -663,6 +985,7 @@ export class WorkflowEngine {
                     providerInstanceId: fallback.selected!.instanceId,
                     driverKind: fallback.selected!.driver,
                     model: fallback.selected!.model,
+                    modelDisplayName: fallback.selected!.modelDisplayName,
                     routingReason: `Fallback after provider failure: ${fallback.selected!.reason}`,
                     retryCount: s.retryCount + 1,
                   }
@@ -675,7 +998,6 @@ export class WorkflowEngine {
       }
       this.#emit({
         ...current,
-        usedAgentRuns: current.usedAgentRuns + 1,
         steps: current.steps.map((s) =>
           s.id === stepId
             ? {

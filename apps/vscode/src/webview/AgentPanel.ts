@@ -867,6 +867,36 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
           }
           return;
         }
+        case "orchestrationUpdatePlan": {
+          if (this.#deps.orchestration) {
+            try {
+              this.#deps.orchestration.updatePlan(
+                message.workflowId,
+                message.patch as Parameters<OrchestrationCoordinator["updatePlan"]>[1],
+              );
+              send({
+                type: "orchestrationState",
+                snapshot: this.#deps.orchestration.getSnapshot(),
+              });
+            } catch (error) {
+              send({ type: "orchestrationError", message: redactor.redactUnknown(error) });
+            }
+          }
+          return;
+        }
+        case "orchestrationUpdatePreferences": {
+          if (this.#deps.orchestration) {
+            try {
+              const snapshot = this.#deps.orchestration.updatePreferences(
+                message.preferences as Parameters<OrchestrationCoordinator["updatePreferences"]>[0],
+              );
+              send({ type: "orchestrationState", snapshot });
+            } catch (error) {
+              send({ type: "orchestrationError", message: redactor.redactUnknown(error) });
+            }
+          }
+          return;
+        }
       }
     });
     const orchestrationUnsub = this.#deps.orchestration?.onDidChange((snapshot) => {

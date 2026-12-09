@@ -61,6 +61,36 @@ export const DEFAULT_EXECUTION_BUDGET: ExecutionBudget = {
   allowCrossProviderHandoff: true,
 };
 
+export interface OrchestrationPreferences {
+  readonly defaultPolicy: RoutingPolicy;
+  readonly preferredPlannerModels: ReadonlyArray<string>;
+  readonly preferredImplementerModels: ReadonlyArray<string>;
+  readonly preferredReviewerModels: ReadonlyArray<string>;
+  readonly efficientModels: ReadonlyArray<string>;
+  readonly allowedProviders: ReadonlyArray<ProviderDriverKind>;
+  readonly allowedModels: ReadonlyArray<string>;
+  readonly maxAgentRuns: number;
+  readonly maxRetries: number;
+  readonly maxParallelAgents: number;
+  readonly quotaReservePercent: number;
+  readonly allowCrossProviderHandoff: boolean;
+}
+
+export const DEFAULT_ORCHESTRATION_PREFERENCES: OrchestrationPreferences = {
+  defaultPolicy: "balanced",
+  preferredPlannerModels: [],
+  preferredImplementerModels: [],
+  preferredReviewerModels: [],
+  efficientModels: [],
+  allowedProviders: [],
+  allowedModels: [],
+  maxAgentRuns: DEFAULT_EXECUTION_BUDGET.maxAgentRuns,
+  maxRetries: DEFAULT_EXECUTION_BUDGET.maxRetries,
+  maxParallelAgents: DEFAULT_EXECUTION_BUDGET.maxParallelAgents,
+  quotaReservePercent: DEFAULT_EXECUTION_BUDGET.quotaReservePercent,
+  allowCrossProviderHandoff: true,
+};
+
 export interface WorkflowStep {
   readonly id: string;
   readonly title: string;
@@ -72,6 +102,10 @@ export interface WorkflowStep {
   readonly providerInstanceId?: ProviderInstanceId | undefined;
   readonly driverKind?: ProviderDriverKind | undefined;
   readonly model?: string | undefined;
+  readonly modelDisplayName?: string | undefined;
+  readonly reasoningEffort?: string | undefined;
+  readonly optional?: boolean | undefined;
+  readonly reviewIndependence?: "cross_model" | "separate_run_same_model" | undefined;
   readonly command?: string | undefined;
   readonly expectedOutputs: ReadonlyArray<string>;
   readonly verificationCriteria: ReadonlyArray<string>;
@@ -123,9 +157,37 @@ export function isTerminalWorkflowStatus(status: WorkflowStatus): boolean {
   return TERMINAL_STATUSES.has(status);
 }
 
+const WORD_NUMBERS: Readonly<Record<string, number>> = {
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+};
+
+/**
+ * Extracts explicit natural-language run budget constraints such as
+ * "no more than three model runs", "max 3 runs", or "at most 2 agent runs".
+ */
+export function extractBudgetConstraint(task: string): number | null {
+  const match =
+    /\b(?:no more than|at most|max(?:imum)?(?: of)?|up to)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:model\s+|agent\s+)?runs?\b/i.exec(
+      task,
+    );
+  if (!match) return null;
+  const raw = match[1]!.toLowerCase();
+  const parsed = WORD_NUMBERS[raw] ?? Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 1 ? parsed : null;
+}
+
 /**
  * Validates a workflow plan before execution: checks unique IDs, valid dependencies,
- * acyclic DAG, permission boundaries, and budget limits.
+ * acyclic DAG, permission boundaries, manual assignments, and budget limits.
  */
 export function validateWorkflowPlan(plan: WorkflowPlan): PlanValidationResult {
   const errors: string[] = [];
@@ -135,12 +197,17 @@ export function validateWorkflowPlan(plan: WorkflowPlan): PlanValidationResult {
   if (!plan.originalTask.trim()) errors.push("originalTask is required.");
   if (plan.steps.length === 0) errors.push("Workflow plan must contain at least one step.");
   if (plan.steps.length > plan.budget.maxSteps) {
-    errors.push(
-      `Step count (${plan.steps.length}) exceeds budget.maxSteps (${plan.budget.maxSteps}).`,
-    );
+    errors.push(`Step count (${plan.steps.length}) exceeds maxSteps (${plan.budget.maxSteps}).`);
   }
   if (plan.budget.maxAgentRuns < 0 || plan.budget.maxParallelAgents < 1) {
     errors.push("Invalid execution budget bounds.");
+  }
+
+  const agentStepCount = plan.steps.filter((s) => s.kind === "agent").length;
+  if (agentStepCount > plan.budget.maxAgentRuns) {
+    errors.push(
+      `Plan requires ${agentStepCount} model runs, exceeding budget (${plan.budget.maxAgentRuns}).`,
+    );
   }
 
   const stepIds = new Set<string>();
@@ -158,7 +225,14 @@ export function validateWorkflowPlan(plan: WorkflowPlan): PlanValidationResult {
       errors.push(`Step "${step.id}" requests write permission under a read-only workflow policy.`);
     }
     if (step.kind === "deterministic" && (!step.command || !step.command.trim())) {
-      errors.push(`Deterministic step "${step.id}" must specify an allowlisted command.`);
+      errors.push(`Deterministic step "${step.id}" must specify a verification command.`);
+    }
+    if (
+      plan.policy === "manual" &&
+      step.kind === "agent" &&
+      (!step.providerInstanceId || !step.model)
+    ) {
+      errors.push(`Manual mode requires an explicit model assignment for "${step.title}".`);
     }
   }
 

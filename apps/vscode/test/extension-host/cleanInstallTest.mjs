@@ -1455,38 +1455,73 @@ try {
     await sidebarFrame.getByText("hello.ts", { exact: false }).first().waitFor();
     await screenshot(session1.page, "editor-context");
 
-    // M8: Orchestrator mode toggle, plan preview, approval, sequential execution + deterministic check
+    // M8.3: Unified composer execution-mode menu, plan preview, budget editor, approval, and execution
     try {
+      NodeFS.writeFileSync(
+        NodePath.join(workspaceDir, "package.json"),
+        JSON.stringify({ name: "clean-workspace", scripts: { test: 'node -e "process.exit(0)"' } }),
+      );
       await sidebarFrame.locator('[data-vs3-action="orchestrator-mode"]').click();
-      await sidebarFrame.locator("[data-vs3-orchestrator-panel]").waitFor({ timeout: 10_000 });
+      await sidebarFrame.locator("[data-vs3-mode-menu]").waitFor({ timeout: 10_000 });
       await sidebarFrame
-        .getByLabel("Orchestration task")
-        .fill("Fix small helper bug and verify git status");
-      await sidebarFrame.getByLabel("Verification command").fill("git status --short");
-      await sidebarFrame.getByRole("button", { name: "Preview Plan", exact: true }).click();
+        .locator("[data-vs3-mode-menu]")
+        .getByRole("menuitem", { name: /Orchestrator · Balanced/i })
+        .click();
+      await sidebarFrame.locator("[data-vs3-orchestrator-panel]").waitFor({ timeout: 10_000 });
+      const composer = sidebarFrame.locator('[contenteditable="true"]').first();
+      await composer.click();
+      await composer.fill(
+        "Fix small helper bug, add unit tests, and use no more than 3 model runs.",
+      );
+      await composer.press("Enter");
       await sidebarFrame.locator("[data-vs3-workflow-card]").first().waitFor({ timeout: 10_000 });
+      await sidebarFrame.locator("[data-vs3-budget-editor]").first().waitFor({ timeout: 10_000 });
+      const assignButtons = sidebarFrame.locator("[data-vs3-assign-step]");
+      const assignCount = await assignButtons.count();
+      for (let i = 0; i < assignCount; i++) {
+        await assignButtons.nth(i).click();
+        await sidebarFrame
+          .getByRole("menuitem", { name: /Showcase/i })
+          .first()
+          .click();
+      }
       await screenshot(session1.page, "orchestrator-plan");
       await sidebarFrame.getByRole("button", { name: /Approve & Run/i }).click();
       await sidebarFrame
         .locator("[data-vs3-workflow-card]")
-        .getByText("completed", { exact: true })
+        .getByText("Completed", { exact: true })
         .first()
         .waitFor({ timeout: 35_000 });
       await screenshot(session1.page, "orchestrator-completed");
       await sidebarFrame.locator('[data-vs3-action="orchestrator-mode"]').click();
       await sidebarFrame
+        .locator("[data-vs3-mode-menu]")
+        .getByRole("menuitem", { name: /^Single Agent$/i })
+        .click();
+      await sidebarFrame
         .locator("[data-vs3-orchestrator-panel]")
         .waitFor({ state: "hidden", timeout: 10_000 });
-      console.log("[vs3-install] M8 Orchestrator plan, approval, and execution verified");
+      console.log("[vs3-install] M8.3 unified composer Orchestrator workflow verified");
     } catch (error) {
-      verificationFailures.push(new Error("M8 Orchestrator installed workflow", { cause: error }));
+      await screenshot(session1.page, "orchestrator-failed").catch(() => {});
+      verificationFailures.push(
+        new Error("M8.3 Orchestrator installed workflow", { cause: error }),
+      );
       if (
         await sidebarFrame
           .locator("[data-vs3-orchestrator-panel]")
           .isVisible()
           .catch(() => false)
       ) {
-        await sidebarFrame.locator('[data-vs3-action="orchestrator-mode"]').click();
+        await sidebarFrame
+          .locator('[data-vs3-action="orchestrator-mode"]')
+          .click()
+          .catch(() => undefined);
+        await sidebarFrame
+          .locator("[data-vs3-mode-menu]")
+          .getByRole("menuitem", { name: /^Single Agent$/i })
+          .click()
+          .catch(() => undefined);
       }
     }
 

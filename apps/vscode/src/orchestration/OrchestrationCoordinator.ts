@@ -1,12 +1,20 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeUtil from "node:util";
-import type { ProjectId, ProviderInstanceId, ServerProvider, ThreadId } from "@t3tools/contracts";
+import type {
+  ProviderDriverKind,
+  ProjectId,
+  ProviderInstanceId,
+  ServerProvider,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { VsCodeClientRuntime } from "../runtime/VsCodeClientRuntime.ts";
 import type { TrustGuard } from "../security/TrustGuard.ts";
 import type { ViewStateStore } from "../state/ViewStateStore.ts";
 import type {
+  ExecutionBudget,
   ExecutionMode,
+  OrchestrationPreferences,
   RoutingPolicy,
   StepPermissionScope,
   WorkflowPlan,
@@ -19,6 +27,7 @@ const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 export interface OrchestrationSnapshot {
   readonly mode: ExecutionMode;
   readonly policy: RoutingPolicy;
+  readonly preferences: OrchestrationPreferences;
   readonly workflows: ReadonlyArray<WorkflowPlan>;
 }
 
@@ -31,7 +40,8 @@ export class OrchestrationCoordinator {
   readonly #workspaceRoot: string;
   readonly #listeners = new Set<(snapshot: OrchestrationSnapshot) => void>();
   #mode: ExecutionMode = "single";
-  #policy: RoutingPolicy = "balanced";
+  #policy: RoutingPolicy;
+  #preferences: OrchestrationPreferences;
   #cachedProviders: ReadonlyArray<ServerProvider> = [];
   #projectId: ProjectId | undefined;
 
@@ -47,10 +57,13 @@ export class OrchestrationCoordinator {
     this.#trustGuard = params.trustGuard;
     this.#viewStore = params.viewStore;
     this.#workspaceRoot = params.workspaceRoot;
+    this.#preferences = this.#store.loadPreferences();
+    this.#policy = this.#preferences.defaultPolicy;
 
     this.#engine = new WorkflowEngine({
       store: this.#store,
       getProviders: () => this.#cachedProviders,
+      getPreferences: () => this.#preferences,
       assertAuthorized: (permissionPolicy) => {
         this.#trustGuard.assertCanStartManagedServer();
         if (permissionPolicy === "write") {
@@ -101,14 +114,17 @@ export class OrchestrationCoordinator {
       },
       executeDeterministicStep: async (workspaceRoot, command) => {
         this.#trustGuard.assertCanStartManagedServer();
-        const parts = command.trim().split(/\s+/);
-        const bin = parts[0]!;
-        const args = parts.slice(1);
+        const canonicalRoot = NodeFS.realpathSync(workspaceRoot);
+        const canonicalExpected = NodeFS.realpathSync(this.#workspaceRoot);
+        if (canonicalRoot !== canonicalExpected) {
+          throw new Error("Deterministic command cwd escapes authorized workspace root.");
+        }
         try {
-          const { stdout, stderr } = await execFileAsync(bin, args, {
-            cwd: workspaceRoot,
+          const { stdout, stderr } = await execFileAsync(command.executable, [...command.args], {
+            cwd: canonicalRoot,
             timeout: 60_000,
             maxBuffer: 256 * 1024,
+            shell: false,
           });
           return {
             exitCode: 0,
@@ -142,6 +158,7 @@ export class OrchestrationCoordinator {
     return {
       mode: this.#mode,
       policy: this.#policy,
+      preferences: this.#preferences,
       workflows: this.#store.list(),
     };
   }
@@ -167,6 +184,19 @@ export class OrchestrationCoordinator {
     return this.getSnapshot();
   }
 
+  updatePreferences(patch: Partial<OrchestrationPreferences>): OrchestrationSnapshot {
+    this.#trustGuard.assertCanStartManagedServer();
+    this.#preferences = this.#store.savePreferences({
+      ...this.#preferences,
+      ...patch,
+    });
+    if (patch.defaultPolicy) {
+      this.#policy = patch.defaultPolicy;
+    }
+    this.#notify();
+    return this.getSnapshot();
+  }
+
   async createPlan(input: {
     readonly task: string;
     readonly policy?: RoutingPolicy | undefined;
@@ -184,6 +214,33 @@ export class OrchestrationCoordinator {
       permissionPolicy: input.permissionPolicy ?? "write",
       verificationCommand: input.verificationCommand,
     });
+  }
+
+  updatePlan(
+    workflowId: string,
+    patch: {
+      readonly policy?: RoutingPolicy | undefined;
+      readonly budget?: Partial<ExecutionBudget> | undefined;
+      readonly stepAssignments?:
+        | Readonly<
+            Record<
+              string,
+              {
+                readonly providerInstanceId: ProviderInstanceId;
+                readonly driverKind: ProviderDriverKind;
+                readonly model: string;
+                readonly modelDisplayName?: string | undefined;
+                readonly reasoningEffort?: string | undefined;
+              }
+            >
+          >
+        | undefined;
+      readonly removeStepId?: string | undefined;
+      readonly verificationCommand?: string | undefined;
+    },
+  ): WorkflowPlan {
+    this.#trustGuard.assertCanStartManagedServer();
+    return this.#engine.updatePlan(workflowId, patch);
   }
 
   async approveAndRun(

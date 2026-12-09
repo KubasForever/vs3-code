@@ -324,6 +324,8 @@ const notifyOrchestration = () => {
       pauseOrchestrationPlan: (workflowId: string) => void;
       resumeOrchestrationPlan: (workflowId: string) => void;
       cancelOrchestrationPlan: (workflowId: string) => void;
+      updateOrchestrationPlan: (workflowId: string, patch: unknown) => void;
+      updateOrchestrationPreferences: (preferences: unknown) => void;
     };
   }
 ).__vs3CodeBridge = {
@@ -407,6 +409,12 @@ const notifyOrchestration = () => {
   },
   cancelOrchestrationPlan(workflowId) {
     postToHost({ type: "orchestrationCancel", workflowId });
+  },
+  updateOrchestrationPlan(workflowId, patch) {
+    postToHost({ type: "orchestrationUpdatePlan", workflowId, patch });
+  },
+  updateOrchestrationPreferences(preferences) {
+    postToHost({ type: "orchestrationUpdatePreferences", preferences });
   },
 };
 function reportRoute() {

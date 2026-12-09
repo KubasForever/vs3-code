@@ -3,6 +3,21 @@ export type Vs3PresentationMode = "sidebar" | "settings" | "panel";
 export type Vs3ExecutionMode = "single" | "orchestrator";
 export type Vs3RoutingPolicy = "quality_first" | "balanced" | "quota_saver" | "manual";
 
+export interface Vs3OrchestrationPreferences {
+  readonly defaultPolicy: Vs3RoutingPolicy;
+  readonly preferredPlannerModels: ReadonlyArray<string>;
+  readonly preferredImplementerModels: ReadonlyArray<string>;
+  readonly preferredReviewerModels: ReadonlyArray<string>;
+  readonly efficientModels: ReadonlyArray<string>;
+  readonly allowedProviders: ReadonlyArray<string>;
+  readonly allowedModels: ReadonlyArray<string>;
+  readonly maxAgentRuns: number;
+  readonly maxRetries: number;
+  readonly maxParallelAgents: number;
+  readonly quotaReservePercent: number;
+  readonly allowCrossProviderHandoff: boolean;
+}
+
 export interface Vs3WorkflowStep {
   readonly id: string;
   readonly title: string;
@@ -11,7 +26,12 @@ export interface Vs3WorkflowStep {
   readonly dependsOn: ReadonlyArray<string>;
   readonly permissionScope: "read" | "write";
   readonly providerInstanceId?: string | undefined;
+  readonly driverKind?: string | undefined;
   readonly model?: string | undefined;
+  readonly modelDisplayName?: string | undefined;
+  readonly reasoningEffort?: string | undefined;
+  readonly optional?: boolean | undefined;
+  readonly reviewIndependence?: "cross_model" | "separate_run_same_model" | undefined;
   readonly command?: string | undefined;
   readonly status: string;
   readonly outputSummary?: string | undefined;
@@ -43,6 +63,7 @@ export interface Vs3WorkflowPlan {
 export interface Vs3OrchestrationSnapshot {
   readonly mode: Vs3ExecutionMode;
   readonly policy: Vs3RoutingPolicy;
+  readonly preferences?: Vs3OrchestrationPreferences | undefined;
   readonly workflows: ReadonlyArray<Vs3WorkflowPlan>;
   readonly lastError?: string | null | undefined;
 }
@@ -62,6 +83,10 @@ interface Vs3CodeBridgeApi {
     readonly permissionPolicy?: "read" | "write" | undefined;
     readonly verificationCommand?: string | undefined;
   }) => void;
+  readonly updateOrchestrationPlan?: (workflowId: string, patch: unknown) => void;
+  readonly updateOrchestrationPreferences?: (
+    preferences: Partial<Vs3OrchestrationPreferences>,
+  ) => void;
   readonly approveOrchestrationPlan?: (workflowId: string) => void;
   readonly pauseOrchestrationPlan?: (workflowId: string) => void;
   readonly resumeOrchestrationPlan?: (workflowId: string) => void;
@@ -114,6 +139,16 @@ export function vs3CreateOrchestrationPlan(input: {
   readonly verificationCommand?: string | undefined;
 }): void {
   getBridge()?.createOrchestrationPlan?.(input);
+}
+
+export function vs3UpdateOrchestrationPlan(workflowId: string, patch: unknown): void {
+  getBridge()?.updateOrchestrationPlan?.(workflowId, patch);
+}
+
+export function vs3UpdateOrchestrationPreferences(
+  preferences: Partial<Vs3OrchestrationPreferences>,
+): void {
+  getBridge()?.updateOrchestrationPreferences?.(preferences);
 }
 
 export function vs3ApproveOrchestrationPlan(workflowId: string): void {

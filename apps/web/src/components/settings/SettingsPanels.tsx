@@ -3,6 +3,8 @@ import { m as resolveMessage } from "~/i18n/messages";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
+import { Vs3OrchestrationSettingsSection } from "./Vs3OrchestrationSettingsSection";
+import { vs3PresentationMode } from "../../vs3CodeBridge";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
 import { CheckIcon } from "lucide-react";
@@ -1248,6 +1250,7 @@ export function GeneralSettingsPanel() {
           }
         />
       </SettingsSection>
+      {vs3PresentationMode() !== null ? <Vs3OrchestrationSettingsSection /> : null}
     </SettingsPageContainer>
   );
 }
@@ -2597,6 +2600,7 @@ export function AboutSettingsPanel() {
           }
         />
       </SettingsSection>
+      {vs3PresentationMode() !== null ? <Vs3OrchestrationSettingsSection /> : null}
     </SettingsPageContainer>
   );
 }

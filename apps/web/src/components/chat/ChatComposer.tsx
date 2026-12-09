@@ -74,6 +74,17 @@ import {
 import { splitTransferredFiles } from "./workspaceFileDrop";
 import { createModelSelection, normalizeModelSlug } from "@t3tools/shared/model";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
+import { CheckIcon, ChevronDownIcon, WorkflowIcon } from "lucide-react";
+import {
+  vs3CreateOrchestrationPlan,
+  vs3GetOrchestrationSnapshot,
+  vs3OpenSettings,
+  vs3PresentationMode,
+  vs3SetOrchestrationMode,
+  vs3SubscribeOrchestration,
+} from "~/vs3CodeBridge";
+import { ComposerControl } from "./ComposerControl";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import {
   memo,
   use,
@@ -2574,6 +2585,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onResume();
       return true;
     }
+    if (
+      vs3PresentationMode() === "sidebar" &&
+      vs3GetOrchestrationSnapshot().mode === "orchestrator"
+    ) {
+      event?.preventDefault();
+      const task = promptRef.current.trim();
+      if (!task) return false;
+      vs3CreateOrchestrationPlan({
+        task,
+        policy: vs3GetOrchestrationSnapshot().policy,
+      });
+      setPrompt("");
+      return true;
+    }
     const submission = submitComposerDraft({
       prompt: promptRef.current,
       submissionTarget,
@@ -4630,6 +4655,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       dictationTakesFooter && "hidden",
                     )}
                   >
+                    {vs3PresentationMode() === "sidebar" ? <Vs3ComposerModeControl /> : null}
                     {composerControls}
                   </div>
                   <ComposerFooterPrimaryActions
@@ -4732,5 +4758,61 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         </div>
       </div>
     </form>
+  );
+});
+
+/* oxlint-disable t3code/no-untranslated-copy -- VS3 Code-only unified composer mode/policy selector */
+const VS3_POLICY_LABELS = {
+  quality_first: "Quality First",
+  balanced: "Balanced",
+  quota_saver: "Quota Saver",
+  manual: "Manual",
+} as const;
+
+const Vs3ComposerModeControl = memo(function Vs3ComposerModeControl() {
+  const [snapshot, setSnapshot] = useState(vs3GetOrchestrationSnapshot);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs unified composer selector with host orchestration mode
+  useEffect(() => vs3SubscribeOrchestration(setSnapshot), []);
+  const isOrchestrator = snapshot.mode === "orchestrator";
+  const label = isOrchestrator ? `Orchestrator · ${VS3_POLICY_LABELS[snapshot.policy]}` : "Single";
+
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <ComposerControl
+            size="xs"
+            data-vs3-action="orchestrator-mode"
+            aria-label={
+              isOrchestrator ? `Execution mode: ${label}` : "Execution mode: Single Agent"
+            }
+            className={cn(isOrchestrator && "bg-accent text-accent-foreground")}
+          />
+        }
+      >
+        <WorkflowIcon className="size-3.5" />
+        <span data-composer-control-label="true" className="truncate">
+          {label}
+        </span>
+        <ChevronDownIcon data-composer-control-chevron="" className="size-3" />
+      </MenuTrigger>
+      <MenuPopup align="start" side="top" sideOffset={4} data-vs3-mode-menu="">
+        <MenuItem onClick={() => vs3SetOrchestrationMode("single")}>
+          <span className="min-w-0 flex-1">Single Agent</span>
+          {!isOrchestrator ? <CheckIcon className="size-3" /> : null}
+        </MenuItem>
+        <MenuSeparator />
+        {(["quality_first", "balanced", "quota_saver", "manual"] as const).map((policy) => (
+          <MenuItem key={policy} onClick={() => vs3SetOrchestrationMode("orchestrator", policy)}>
+            <span className="min-w-0 flex-1">Orchestrator · {VS3_POLICY_LABELS[policy]}</span>
+            {isOrchestrator && snapshot.policy === policy ? <CheckIcon className="size-3" /> : null}
+          </MenuItem>
+        ))}
+        <MenuSeparator />
+        <MenuItem onClick={() => vs3OpenSettings("general")}>
+          <span>Orchestration preferences...</span>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 });

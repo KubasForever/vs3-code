@@ -11,11 +11,14 @@ import {
 } from "../../src/orchestration/ModelRouter.ts";
 import {
   DEFAULT_EXECUTION_BUDGET,
+  extractBudgetConstraint,
   validateWorkflowPlan,
   type WorkflowPlan,
 } from "../../src/orchestration/OrchestrationContracts.ts";
 import {
+  discoverVerificationCommand,
   isAllowlistedDeterministicCommand,
+  parseStructuredDeterministicCommand,
   WorkflowEngine,
 } from "../../src/orchestration/WorkflowEngine.ts";
 import { reconcileInterruptedPlan, WorkflowStore } from "../../src/orchestration/WorkflowStore.ts";
@@ -339,5 +342,142 @@ describe("M8 Intelligent Quota-Aware Multi-Agent Orchestration", () => {
     const bench = await runEfficiencyBenchmark(providers);
     expect(bench.length).toBe(10);
     expect(bench.every((r) => r.completed)).toBe(true);
+  });
+
+  it("M8.3: enforces 3-run budget, real test discovery, cross-model review, OpenCode quota_saver, Manual validation, and structured command safety", async () => {
+    const dir = makeTempDir();
+    NodeFS.writeFileSync(
+      NodePath.join(dir, "package.json"),
+      JSON.stringify({
+        name: "fixture",
+        scripts: { test: "vitest run" },
+        devDependencies: { vitest: "^1.0.0" },
+      }),
+    );
+    const store = new WorkflowStore(dir);
+    const now = FIXED_NOW_ISO;
+    const providers = [
+      makeProvider({
+        instanceId: "ag-1",
+        driver: "antigravity",
+        models: [
+          {
+            slug: "gemini-4-neon",
+            name: "Gemini 4 Neon",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "thinkingLevel",
+                  label: "Thinking Level",
+                  type: "select",
+                  options: [{ id: "high", label: "High", isDefault: true }],
+                },
+              ],
+            },
+          },
+        ],
+        usageLimits: {
+          checkedAt: now,
+          windows: [{ id: "gemini-weekly", kind: "weekly", label: "Weekly", usedPercent: 84.7 }],
+        },
+      }),
+      makeProvider({
+        instanceId: "codex-1",
+        driver: "codex",
+        models: [
+          {
+            slug: "gpt-6.2-sol",
+            name: "GPT 6.2 Sol",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "reasoning",
+                  label: "Reasoning",
+                  type: "select",
+                  options: [{ id: "high", label: "High", isDefault: true }],
+                },
+              ],
+            },
+          },
+        ],
+        usageLimits: {
+          checkedAt: now,
+          windows: [{ id: "secondary", kind: "weekly", label: "Weekly", usedPercent: 86 }],
+        },
+      }),
+      makeProvider({
+        instanceId: "opencode-1",
+        driver: "opencode",
+        models: [
+          {
+            slug: "deepseek-v4.1-flash-free",
+            name: "DeepSeek V4.1 Flash Free",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+      }),
+    ];
+
+    const task =
+      "Implement a small TypeScript utility that calculates compound investment returns. Validate input parameters, add unit tests, execute the actual test suite, independently review the implementation, and use no more than three model runs.";
+    expect(extractBudgetConstraint(task)).toBe(3);
+    expect(discoverVerificationCommand(dir, task)).toBe("npm test");
+
+    let calls = 0;
+    const engine = new WorkflowEngine({
+      store,
+      getProviders: () => providers,
+      executeAgentStep: async (req) => {
+        calls += 1;
+        return {
+          threadId: `t-${req.step.id}`,
+          outputSummary: `Done ${req.step.role}`,
+          changedFiles:
+            req.step.permissionScope === "write" ? ["src/compound.ts", "src/compound.test.ts"] : [],
+          diffRef: "HEAD",
+        };
+      },
+      executeDeterministicStep: async (_root, cmd) => ({
+        exitCode: 0,
+        outputSummary: `Ran ${cmd.executable} ${cmd.args.join(" ")}`,
+      }),
+    });
+
+    const plan = engine.createPlan({ workspaceRoot: dir, environmentId: "env-local", task });
+    expect(plan.budget.maxAgentRuns).toBe(3);
+    expect(plan.budget.maxRetries).toBe(0);
+    expect(plan.steps.find((s) => s.kind === "deterministic")?.command).toBe("npm test");
+    expect(plan.steps.find((s) => s.role === "reviewer")?.reviewIndependence).toBe("cross_model");
+
+    const completed = await engine.approveAndRun(plan.workflowId);
+    expect(completed.status).toBe("completed");
+    expect(completed.usedAgentRuns).toBeLessThanOrEqual(3);
+    expect(calls).toBeLessThanOrEqual(3);
+
+    const quotaSaverPlan = engine.createPlan({
+      workspaceRoot: dir,
+      environmentId: "env-local",
+      task,
+      policy: "quota_saver",
+    });
+    expect(quotaSaverPlan.steps.find((s) => s.role === "planner")?.driverKind).toBe("opencode");
+
+    const manualPlan = engine.createPlan({
+      workspaceRoot: dir,
+      environmentId: "env-local",
+      task,
+      policy: "manual",
+    });
+    expect(validateWorkflowPlan(manualPlan).valid).toBe(false);
+
+    expect(parseStructuredDeterministicCommand("git status --short")).toEqual({
+      executable: "git",
+      args: ["status", "--short"],
+    });
+    expect(parseStructuredDeterministicCommand("git push origin main")).toBeNull();
+    expect(parseStructuredDeterministicCommand("git -c core.sshCommand=evil status")).toBeNull();
   });
 });

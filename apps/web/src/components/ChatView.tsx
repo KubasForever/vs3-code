@@ -3972,7 +3972,7 @@ export default function ChatView(props: ChatViewProps) {
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
               {sidebarPresentation && orchestrationMode === "orchestrator" ? (
-                <Vs3OrchestratorPanel />
+                <Vs3OrchestratorPanel environmentId={environmentId} />
               ) : (
                 <>
                   {sidebarPresentation && showDraftHeadline ? (

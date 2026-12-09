@@ -1,6 +1,11 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import type { WorkflowPlan, WorkflowStep } from "./OrchestrationContracts.ts";
+import {
+  DEFAULT_ORCHESTRATION_PREFERENCES,
+  type OrchestrationPreferences,
+  type WorkflowPlan,
+  type WorkflowStep,
+} from "./OrchestrationContracts.ts";
 
 interface PersistedWorkflowsFile {
   readonly version: 1;
@@ -8,16 +13,20 @@ interface PersistedWorkflowsFile {
 }
 
 /**
- * Atomic JSON persistence for M8 workflows under extension globalStorageUri.
+ * Atomic JSON persistence for M8 workflows and preferences under extension globalStorageUri.
  * On startup, reconciles any workflow/step left in `running` state so interrupted
- * write mutations are never blindly retried.
+ * write mutations are never blindly retried, and coordinates cross-window run locks.
  */
 export class WorkflowStore {
   readonly #filePath: string;
+  readonly #prefsPath: string;
+  readonly #lockDir: string;
   readonly #workflows = new Map<string, WorkflowPlan>();
 
   constructor(storageDir: string) {
     this.#filePath = NodePath.join(storageDir, "orchestration-workflows.json");
+    this.#prefsPath = NodePath.join(storageDir, "orchestration-preferences.json");
+    this.#lockDir = NodePath.join(storageDir, "orchestration-locks");
     this.load();
   }
 
@@ -45,6 +54,52 @@ export class WorkflowStore {
     };
     NodeFS.writeFileSync(tmpPath, JSON.stringify(payload, null, 2), "utf8");
     NodeFS.renameSync(tmpPath, this.#filePath);
+  }
+
+  loadPreferences(): OrchestrationPreferences {
+    if (!NodeFS.existsSync(this.#prefsPath)) return DEFAULT_ORCHESTRATION_PREFERENCES;
+    try {
+      const parsed = JSON.parse(
+        NodeFS.readFileSync(this.#prefsPath, "utf8"),
+      ) as Partial<OrchestrationPreferences>;
+      return {
+        ...DEFAULT_ORCHESTRATION_PREFERENCES,
+        ...parsed,
+      };
+    } catch {
+      return DEFAULT_ORCHESTRATION_PREFERENCES;
+    }
+  }
+
+  savePreferences(prefs: OrchestrationPreferences): OrchestrationPreferences {
+    const dir = NodePath.dirname(this.#prefsPath);
+    NodeFS.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${this.#prefsPath}.tmp`;
+    NodeFS.writeFileSync(tmpPath, JSON.stringify(prefs, null, 2), "utf8");
+    NodeFS.renameSync(tmpPath, this.#prefsPath);
+    return prefs;
+  }
+
+  acquireRunLock(workflowId: string): boolean {
+    NodeFS.mkdirSync(this.#lockDir, { recursive: true });
+    const lockPath = NodePath.join(this.#lockDir, `${workflowId}.lock`);
+    try {
+      NodeFS.writeFileSync(lockPath, JSON.stringify({ pid: process.pid, at: Date.now() }), {
+        flag: "wx",
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  releaseRunLock(workflowId: string): void {
+    const lockPath = NodePath.join(this.#lockDir, `${workflowId}.lock`);
+    try {
+      NodeFS.rmSync(lockPath, { force: true });
+    } catch {
+      // Best-effort cleanup
+    }
   }
 
   list(): ReadonlyArray<WorkflowPlan> {

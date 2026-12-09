@@ -82,7 +82,7 @@ export async function runEfficiencyBenchmark(
         },
         executeDeterministicStep: async (_root, command) => ({
           exitCode: 0,
-          outputSummary: `Deterministic pass: ${command}`,
+          outputSummary: `Deterministic pass: ${command.executable} ${command.args.join(" ")}`,
         }),
       });
 

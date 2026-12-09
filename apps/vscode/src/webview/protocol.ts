@@ -104,6 +104,15 @@ export const PanelMessage = Schema.Union([
     type: Schema.Literal("orchestrationCancel"),
     workflowId: Schema.String.check(Schema.isMaxLength(128)),
   }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationUpdatePlan"),
+    workflowId: Schema.String.check(Schema.isMaxLength(128)),
+    patch: Schema.Unknown,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("orchestrationUpdatePreferences"),
+    preferences: Schema.Unknown,
+  }),
 ]);
 export type PanelMessage = typeof PanelMessage.Type;
 export const decodePanelMessage = Schema.decodeUnknownOption(PanelMessage);
