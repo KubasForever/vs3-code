@@ -72,7 +72,16 @@ export interface WorkflowEngineDeps {
   readonly onDidChange?: ((plan: WorkflowPlan) => void) | undefined;
 }
 
-const ALLOWED_EXECUTABLES = new Set(["vp", "pnpm", "npm", "npx", "git", "shasum"]);
+const ALLOWED_EXECUTABLES = new Set([
+  "vp",
+  "pnpm",
+  "npm",
+  "npx",
+  "git",
+  "shasum",
+  "pytest",
+  "verify:html",
+]);
 const DISALLOWED_GIT_SUBCOMMANDS = new Set([
   "push",
   "reset",
@@ -129,14 +138,43 @@ export function isAllowlistedDeterministicCommand(command: string): boolean {
   return parseStructuredDeterministicCommand(command) !== null;
 }
 
+export function isReadOnlyTask(task: string): boolean {
+  const normalized = task.toLowerCase();
+  const hasReadVerb =
+    /\b(summarize|explain|list|inspect|describe|analyze|what\s+is|show\s+me)\b/.test(normalized);
+  const hasWriteVerb =
+    /\b(create|write|edit|fix|implement|add|refactor|build|update|delete|remove|make|generate|modify|change)\b/.test(
+      normalized,
+    );
+  return hasReadVerb && !hasWriteVerb;
+}
+
+export function detectWorkspaceCapabilities(workspaceRoot: string): {
+  readonly hasGit: boolean;
+  readonly hasPackageJson: boolean;
+  readonly hasPythonTests: boolean;
+} {
+  return {
+    hasGit: NodeFS.existsSync(NodePath.join(workspaceRoot, ".git")),
+    hasPackageJson: NodeFS.existsSync(NodePath.join(workspaceRoot, "package.json")),
+    hasPythonTests:
+      NodeFS.existsSync(NodePath.join(workspaceRoot, "pyproject.toml")) ||
+      NodeFS.existsSync(NodePath.join(workspaceRoot, "pytest.ini")),
+  };
+}
+
 /**
- * Inspects workspace manifests to propose an actual test/verification command
- * rather than falling back to `git status --short` when tests are requested.
+ * Inspects workspace capabilities and task intent to propose an appropriate
+ * verification command, never falling back to `git status --short` in non-Git folders.
  */
-export function discoverVerificationCommand(workspaceRoot: string, task: string): string {
-  const wantsTests = /\b(unit\s+tests?|test\s+suite|tests?|vitest|jest|typecheck)\b/i.test(task);
+export function discoverVerificationCommand(workspaceRoot: string, task: string): string | null {
+  if (isReadOnlyTask(task)) return null;
+  const wantsTests = /\b(unit\s+tests?|test\s+suite|tests?|vitest|jest|typecheck|pytest)\b/i.test(
+    task,
+  );
+  const caps = detectWorkspaceCapabilities(workspaceRoot);
   const pkgPath = NodePath.join(workspaceRoot, "package.json");
-  if (NodeFS.existsSync(pkgPath)) {
+  if (caps.hasPackageJson) {
     try {
       const pkg = JSON.parse(NodeFS.readFileSync(pkgPath, "utf8")) as {
         readonly scripts?: Readonly<Record<string, string>>;
@@ -163,13 +201,25 @@ export function discoverVerificationCommand(workspaceRoot: string, task: string)
       // Ignore invalid package.json
     }
   }
-  return wantsTests ? "npx vitest run" : "git status --short";
+  if (wantsTests && caps.hasPythonTests) {
+    return "pytest";
+  }
+  if (/\bhtml\b|index\.html/i.test(task)) {
+    return "verify:html";
+  }
+  if (wantsTests && caps.hasPackageJson) {
+    return "npx vitest run";
+  }
+  return caps.hasGit ? "git status --short" : null;
 }
 
 /**
  * Deterministic complexity classifier so simple tasks avoid multi-agent overhead.
  */
 export function classifyTaskComplexity(task: string): TaskComplexity {
+  if (isReadOnlyTask(task)) {
+    return "simple";
+  }
   const normalized = task.toLowerCase();
   const wordCount = task.trim().split(/\s+/).length;
   if (
@@ -182,7 +232,7 @@ export function classifyTaskComplexity(task: string): TaskComplexity {
   }
   if (
     wordCount >= 7 ||
-    /\b(fix|implement|add|update|test|verify|bug|feature|utility)\b/.test(normalized)
+    /\b(fix|implement|add|update|test|verify|bug|feature|utility|create|html)\b/.test(normalized)
   ) {
     return "standard";
   }
@@ -300,29 +350,33 @@ export class WorkflowEngine {
           retryCount: 0,
         });
       });
-      steps.push({
-        id: "verify-deterministic",
-        title: "Run verification suite",
-        role: "test_executor",
-        kind: "deterministic",
-        dependsOn: implIds,
-        permissionScope: "read",
-        requiredCapabilities: {},
-        command: verifyCmd,
-        expectedOutputs: ["Exit code 0"],
-        verificationCriteria: ["Verification command exits with 0"],
-        status: "awaiting_approval",
-        retryCount: 0,
-      });
+      if (verifyCmd !== null) {
+        steps.push({
+          id: "verify-deterministic",
+          title: "Run verification suite",
+          role: "test_executor",
+          kind: "deterministic",
+          dependsOn: implIds,
+          permissionScope: "read",
+          requiredCapabilities: {},
+          command: verifyCmd,
+          expectedOutputs: ["Exit code 0"],
+          verificationCriteria: ["Verification command exits with 0"],
+          status: "awaiting_approval",
+          retryCount: 0,
+        });
+      }
     } else if (complexity === "simple") {
-      const route = routeStep("implementer", false);
+      const readOnly = isReadOnlyTask(input.task);
+      const role: OrchestrationRole = readOnly ? "researcher" : "implementer";
+      const route = routeStep(role, false);
       steps.push({
         id: "execute",
-        title: "Direct execution",
-        role: "implementer",
+        title: readOnly ? "Analyze workspace" : "Direct execution",
+        role,
         kind: "agent",
         dependsOn: [],
-        permissionScope: permissionPolicy,
+        permissionScope: readOnly ? "read" : permissionPolicy,
         requiredCapabilities: {},
         providerInstanceId: route.selected?.instanceId,
         driverKind: route.selected?.driver,
@@ -334,6 +388,22 @@ export class WorkflowEngine {
         status: "awaiting_approval",
         retryCount: 0,
       });
+      if (!readOnly && verifyCmd !== null) {
+        steps.push({
+          id: "verify",
+          title: verifyCmd === "verify:html" ? "Verify HTML artifact" : "Run verification suite",
+          role: "test_executor",
+          kind: "deterministic",
+          dependsOn: ["execute"],
+          permissionScope: "read",
+          requiredCapabilities: {},
+          command: verifyCmd,
+          expectedOutputs: ["Verification passed"],
+          verificationCriteria: ["Exit code 0"],
+          status: "awaiting_approval",
+          retryCount: 0,
+        });
+      }
     } else if (
       complexity === "standard" ||
       (policy === "quota_saver" && !/\breview\b/i.test(input.task)) ||
@@ -341,28 +411,28 @@ export class WorkflowEngine {
     ) {
       const implRoute = routeStep("implementer", false);
       const canReview = baseBudget.maxAgentRuns >= 2 && /\breview\b/i.test(input.task);
-      steps.push(
-        {
-          id: "implement",
-          title: "Implement requested change",
-          role: "implementer",
-          kind: "agent",
-          dependsOn: [],
-          permissionScope: permissionPolicy,
-          requiredCapabilities: {},
-          providerInstanceId: implRoute.selected?.instanceId,
-          driverKind: implRoute.selected?.driver,
-          model: implRoute.selected?.model,
-          modelDisplayName: implRoute.selected?.modelDisplayName,
-          routingReason: implRoute.selected?.reason ?? implRoute.rejectedReasons.join("; "),
-          expectedOutputs: ["Code and tests"],
-          verificationCriteria: ["Implementation matches request"],
-          status: "awaiting_approval",
-          retryCount: 0,
-        },
-        {
+      steps.push({
+        id: "implement",
+        title: "Implement requested change",
+        role: "implementer",
+        kind: "agent",
+        dependsOn: [],
+        permissionScope: permissionPolicy,
+        requiredCapabilities: {},
+        providerInstanceId: implRoute.selected?.instanceId,
+        driverKind: implRoute.selected?.driver,
+        model: implRoute.selected?.model,
+        modelDisplayName: implRoute.selected?.modelDisplayName,
+        routingReason: implRoute.selected?.reason ?? implRoute.rejectedReasons.join("; "),
+        expectedOutputs: ["Code and tests"],
+        verificationCriteria: ["Implementation matches request"],
+        status: "awaiting_approval",
+        retryCount: 0,
+      });
+      if (verifyCmd !== null) {
+        steps.push({
           id: "verify",
-          title: "Run verification suite",
+          title: verifyCmd === "verify:html" ? "Verify HTML artifact" : "Run verification suite",
           role: "test_executor",
           kind: "deterministic",
           dependsOn: ["implement"],
@@ -373,8 +443,8 @@ export class WorkflowEngine {
           verificationCriteria: ["Exit code 0"],
           status: "awaiting_approval",
           retryCount: 0,
-        },
-      );
+        });
+      }
       if (canReview) {
         const implChoice = implRoute.selected
           ? { instanceId: implRoute.selected.instanceId, model: implRoute.selected.model }
@@ -392,7 +462,7 @@ export class WorkflowEngine {
           title: "Independent review",
           role: "reviewer",
           kind: "agent",
-          dependsOn: ["verify"],
+          dependsOn: [verifyCmd !== null ? "verify" : "implement"],
           permissionScope: "read",
           requiredCapabilities: { reasoning: true },
           optional: true,
@@ -446,28 +516,28 @@ export class WorkflowEngine {
           retryCount: 0,
         });
       }
-      steps.push(
-        {
-          id: "implement",
-          title: "Implement changes & tests",
-          role: "implementer",
-          kind: "agent",
-          dependsOn: includePlanner ? ["plan"] : [],
-          permissionScope: permissionPolicy,
-          requiredCapabilities: { reasoning: true },
-          providerInstanceId: implRoute.selected?.instanceId,
-          driverKind: implRoute.selected?.driver,
-          model: implRoute.selected?.model,
-          modelDisplayName: implRoute.selected?.modelDisplayName,
-          routingReason: implRoute.selected?.reason ?? implRoute.rejectedReasons.join("; "),
-          expectedOutputs: ["Updated files and unit tests"],
-          verificationCriteria: ["Acceptance criteria satisfied"],
-          status: "awaiting_approval",
-          retryCount: 0,
-        },
-        {
+      steps.push({
+        id: "implement",
+        title: "Implement changes & tests",
+        role: "implementer",
+        kind: "agent",
+        dependsOn: includePlanner ? ["plan"] : [],
+        permissionScope: permissionPolicy,
+        requiredCapabilities: { reasoning: true },
+        providerInstanceId: implRoute.selected?.instanceId,
+        driverKind: implRoute.selected?.driver,
+        model: implRoute.selected?.model,
+        modelDisplayName: implRoute.selected?.modelDisplayName,
+        routingReason: implRoute.selected?.reason ?? implRoute.rejectedReasons.join("; "),
+        expectedOutputs: ["Updated files and unit tests"],
+        verificationCriteria: ["Acceptance criteria satisfied"],
+        status: "awaiting_approval",
+        retryCount: 0,
+      });
+      if (verifyCmd !== null) {
+        steps.push({
           id: "verify",
-          title: "Run verification suite",
+          title: verifyCmd === "verify:html" ? "Verify HTML artifact" : "Run verification suite",
           role: "test_executor",
           kind: "deterministic",
           dependsOn: ["implement"],
@@ -478,28 +548,28 @@ export class WorkflowEngine {
           verificationCriteria: ["Exit code 0"],
           status: "awaiting_approval",
           retryCount: 0,
-        },
-        {
-          id: "review",
-          title: "Independent review",
-          role: "reviewer",
-          kind: "agent",
-          dependsOn: ["verify"],
-          permissionScope: "read",
-          requiredCapabilities: { reasoning: true },
-          optional: true,
-          reviewIndependence: revRoute.selected ? independence : undefined,
-          providerInstanceId: revRoute.selected?.instanceId,
-          driverKind: revRoute.selected?.driver,
-          model: revRoute.selected?.model,
-          modelDisplayName: revRoute.selected?.modelDisplayName,
-          routingReason: revRoute.selected?.reason ?? revRoute.rejectedReasons.join("; "),
-          expectedOutputs: ["Review findings"],
-          verificationCriteria: ["No confirmed defects"],
-          status: "awaiting_approval",
-          retryCount: 0,
-        },
-      );
+        });
+      }
+      steps.push({
+        id: "review",
+        title: "Independent review",
+        role: "reviewer",
+        kind: "agent",
+        dependsOn: [verifyCmd !== null ? "verify" : "implement"],
+        permissionScope: "read",
+        requiredCapabilities: { reasoning: true },
+        optional: true,
+        reviewIndependence: revRoute.selected ? independence : undefined,
+        providerInstanceId: revRoute.selected?.instanceId,
+        driverKind: revRoute.selected?.driver,
+        model: revRoute.selected?.model,
+        modelDisplayName: revRoute.selected?.modelDisplayName,
+        routingReason: revRoute.selected?.reason ?? revRoute.rejectedReasons.join("; "),
+        expectedOutputs: ["Review findings"],
+        verificationCriteria: ["No confirmed defects"],
+        status: "awaiting_approval",
+        retryCount: 0,
+      });
     }
 
     const agentCount = steps.filter((s) => s.kind === "agent").length;

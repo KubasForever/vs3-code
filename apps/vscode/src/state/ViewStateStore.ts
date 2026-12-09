@@ -147,19 +147,26 @@ export class ViewStateStore {
     }
   }
 
-  applyShellSnapshot(environmentId: EnvironmentId, snapshot: OrchestrationV2ShellSnapshot): void {
+  applyShellSnapshot(
+    environmentId: EnvironmentId,
+    snapshot: OrchestrationV2ShellSnapshot,
+    options?: { readonly enrichmentOnly?: boolean },
+  ): void {
     const env = this.#ensureEnvironment(environmentId);
-    env.projects.clear();
+    if (!options?.enrichmentOnly) {
+      env.projects.clear();
+    }
     for (const project of snapshot.projects) {
       env.projects.set(project.id, project);
     }
     // Upstream project-enrichment resyncs can emit a metadata-only snapshot at the same
     // sequence with empty thread arrays; preserve already-hydrated threads in that case.
     const isMetadataOnlyResync =
-      snapshot.snapshotSequence === env.lastSequence &&
-      snapshot.threads.length === 0 &&
-      snapshot.archivedThreads.length === 0 &&
-      (env.activeThreads.size > 0 || env.archivedThreads.size > 0);
+      options?.enrichmentOnly === true ||
+      (snapshot.snapshotSequence === env.lastSequence &&
+        snapshot.threads.length === 0 &&
+        snapshot.archivedThreads.length === 0 &&
+        (env.activeThreads.size > 0 || env.archivedThreads.size > 0));
     if (!isMetadataOnlyResync) {
       env.activeThreads.clear();
       for (const thread of snapshot.threads) {
@@ -187,7 +194,9 @@ export class ViewStateStore {
         return { needsResnapshot: true };
 
       case "snapshot":
-        this.applyShellSnapshot(environmentId, item.snapshot);
+        this.applyShellSnapshot(environmentId, item.snapshot, {
+          enrichmentOnly: item.resolvedRepositoryIdentityRoots !== undefined,
+        });
         return { needsResnapshot: false };
 
       case "synchronized":

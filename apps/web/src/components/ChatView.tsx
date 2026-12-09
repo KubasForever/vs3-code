@@ -1885,7 +1885,7 @@ export default function ChatView(props: ChatViewProps) {
         step.kind === "agent"
           ? `${step.role} · ${step.modelDisplayName ?? step.model ?? "agent"}`
           : `verification · ${step.command ?? "check"}`;
-      const parts: string[] = [`**${step.title}** (${actor})`];
+      const parts: string[] = [`${step.title} (${actor})`];
       if (step.toolSummaries && step.toolSummaries.length > 0) {
         parts.push(step.toolSummaries.map((t) => `- ${t}`).join("\n"));
       }
@@ -1893,10 +1893,10 @@ export default function ChatView(props: ChatViewProps) {
         parts.push(step.outputSummary);
       }
       if (step.exitCode !== undefined) {
-        parts.push(`Exit code: \`${step.exitCode}\``);
+        parts.push(`Exit code: ${step.exitCode}`);
       }
       if (step.changedFiles && step.changedFiles.length > 0) {
-        parts.push(`Changed files: ${step.changedFiles.map((f) => `\`${f}\``).join(", ")}`);
+        parts.push(`Changed files: ${step.changedFiles.join(", ")}`);
       }
       if (step.error) {
         parts.push(`Error: ${step.error}`);
@@ -1927,6 +1927,16 @@ export default function ChatView(props: ChatViewProps) {
         runId: null,
         role: "assistant",
         text: gt`Workflow completed · Runs ${plan.usedAgentRuns}/${plan.budget.maxAgentRuns} · Checks ${plan.usedDeterministicOps}.`,
+        createdAt: plan.updatedAt,
+        updatedAt: plan.updatedAt,
+        streaming: false,
+      });
+    } else if (plan.status === "failed") {
+      msgs.push({
+        id: `wf-failed-${plan.workflowId}` as MessageId,
+        runId: null,
+        role: "assistant",
+        text: gt`Workflow failed: ${plan.error ?? "Execution did not complete."}`,
         createdAt: plan.updatedAt,
         updatedAt: plan.updatedAt,
         streaming: false,

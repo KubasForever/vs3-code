@@ -307,9 +307,13 @@ async function runCommandPalette(page, commandTitle, excludeTerms = []) {
     .locator(".quick-input-widget input.input")
     .filter({ visible: true })
     .first();
+  await page
+    .locator(".part.statusbar")
+    .click()
+    .catch(() => undefined);
   await page.keyboard.press("F1");
   try {
-    await quickInput.waitFor({ timeout: 2_000 });
+    await quickInput.waitFor({ timeout: 3_000 });
   } catch {
     await page.keyboard.press("Meta+Shift+P");
     await quickInput.waitFor({ timeout: 10_000 });
@@ -961,7 +965,10 @@ try {
       .first()
       .waitFor({ state: "visible", timeout: 25_000 });
 
-    await sidebarFrame.getByText(testConversation, { exact: true }).last().waitFor();
+    await sidebarFrame
+      .locator("[data-vs3-sidebar-header]")
+      .getByText(testConversation, { exact: true })
+      .waitFor();
     await screenshot(session1.page, "02-completed-conversation");
     await sidebarFrame.locator('[data-vs3-action="overflow-menu"]').click();
     await sidebarFrame.getByRole("menuitem", { name: "Archive" }).waitFor();
@@ -1601,6 +1608,10 @@ try {
         .first()
         .waitFor({ timeout: 10_000 });
       await screenshot(session1.page, "orchestrator-cancelled");
+      await sidebarFrame.locator('[aria-label="Dismiss execution plan summary"]').first().click();
+      await sidebarFrame
+        .locator("[data-vs3-orchestrator-panel]")
+        .waitFor({ state: "hidden", timeout: 10_000 });
 
       // New thread in Orchestrator mode must start clean & workspace-native (no project onboarding)
       await sidebarFrame.locator('[data-vs3-action="new-conversation"]').first().click();
@@ -1682,6 +1693,17 @@ try {
       .waitFor({ state: "visible", timeout: 30_000 });
     await session2.page.screenshot({
       path: NodePath.join(evidenceDir, "06-light-theme.png"),
+    });
+    await sidebarFrame.locator('[data-vs3-action="history"]').first().click();
+    await sidebarFrame
+      .getByRole("combobox", { name: "Search threads" })
+      .waitFor({ timeout: 10_000 });
+    await sidebarFrame
+      .getByText(/Run showcase tour for reasoning/i)
+      .first()
+      .waitFor({ timeout: 10_000 });
+    await session2.page.screenshot({
+      path: NodePath.join(evidenceDir, "history-after-restart.png"),
     });
     await runCommandPalette(session2.page, "VS3 Code: Open Settings");
     const settings = session2.page

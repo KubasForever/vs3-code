@@ -360,7 +360,7 @@ export class AgentPanels implements vscode.WebviewViewProvider, vscode.Disposabl
     )
       return;
     const [, environment, thread, extra] = state.route.split("/");
-    if (extra || !environment || !thread) return;
+    if (extra || !environment || !thread || environment === "draft") return;
     const result = decodePanelMessage({
       type: "selected",
       environmentId: decodeURIComponent(environment),

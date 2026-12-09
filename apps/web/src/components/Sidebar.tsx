@@ -477,7 +477,7 @@ function useSidebarThreads(input: {
   const snoozeWakeClock = useSnoozeWakeClock(threads);
   const [settledShelfExpanded, setSettledShelfExpanded] = useLocalStorage(
     SETTLED_SHELF_EXPANDED_KEY,
-    false,
+    Boolean(import.meta.env.VS3CODE_WEBVIEW),
     Schema.Boolean,
   );
   const [snoozedShelfExpanded, setSnoozedShelfExpanded] = useLocalStorage(
@@ -487,7 +487,7 @@ function useSidebarThreads(input: {
   );
   const [workingShelfExpanded, setWorkingShelfExpanded] = useLocalStorage(
     WORKING_SHELF_EXPANDED_KEY,
-    false,
+    Boolean(import.meta.env.VS3CODE_WEBVIEW),
     Schema.Boolean,
   );
   // Shared with the old per-project sidebar, so folders keep their open state.

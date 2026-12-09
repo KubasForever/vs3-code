@@ -16,8 +16,10 @@ import {
   type WorkflowPlan,
 } from "../../src/orchestration/OrchestrationContracts.ts";
 import {
+  detectWorkspaceCapabilities,
   discoverVerificationCommand,
   isAllowlistedDeterministicCommand,
+  isReadOnlyTask,
   parseStructuredDeterministicCommand,
   WorkflowEngine,
 } from "../../src/orchestration/WorkflowEngine.ts";
@@ -558,5 +560,141 @@ describe("M8 Intelligent Quota-Aware Multi-Agent Orchestration", () => {
     expect(reloaded.listForThread("thread-B").map((w) => w.workflowId)).toEqual([planB.workflowId]);
     expect(reloaded.listForThread("thread-C")).toEqual([]);
     expect(reloaded.listLegacyUnscoped().map((w) => w.workflowId)).toEqual(["wf-legacy-1"]);
+  });
+
+  it("M8.5.1: handles non-Git workspaces, read-only tasks, verify:html, delayed execution, and multi-provider handoff", async () => {
+    const dir = makeTempDir();
+    expect(detectWorkspaceCapabilities(dir)).toEqual({
+      hasGit: false,
+      hasPackageJson: false,
+      hasPythonTests: false,
+    });
+    expect(isReadOnlyTask("Summarize what is inside the current folder.")).toBe(true);
+    expect(
+      discoverVerificationCommand(dir, "Summarize what is inside the current folder."),
+    ).toBeNull();
+    expect(discoverVerificationCommand(dir, "Create a simple HTML page in this directory.")).toBe(
+      "verify:html",
+    );
+
+    const store = new WorkflowStore(dir);
+    const providers = [
+      makeProvider({
+        instanceId: "codex-1",
+        driver: "codex",
+        models: [
+          {
+            slug: "gpt-6.2-sol",
+            name: "GPT 6.2 Sol",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "reasoning",
+                  label: "Reasoning",
+                  type: "select",
+                  options: [{ id: "high", label: "High", isDefault: true }],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      makeProvider({
+        instanceId: "ag-1",
+        driver: "antigravity",
+        models: [
+          {
+            slug: "gemini-4-neon",
+            name: "Gemini 4 Neon",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "reasoning",
+                  label: "Reasoning",
+                  type: "select",
+                  options: [{ id: "high", label: "High", isDefault: true }],
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    ];
+
+    const events: string[] = [];
+    const engine = new WorkflowEngine({
+      store,
+      getProviders: () => providers,
+      executeAgentStep: async (req) => {
+        events.push(`start:${req.step.role}:${req.providerInstanceId}`);
+        // Simulate async provider execution (must not complete prematurely)
+        await new Promise<void>((r) => queueMicrotask(r));
+        if (req.step.role === "implementer") {
+          NodeFS.writeFileSync(
+            NodePath.join(dir, "index.html"),
+            "<!doctype html><html><body><h1>VS3 Code Test</h1><p>Hello</p></body></html>",
+          );
+        }
+        events.push(`done:${req.step.role}:${req.providerInstanceId}`);
+        return {
+          threadId: `t-${req.step.id}`,
+          outputSummary: `Output from ${req.providerInstanceId}`,
+        };
+      },
+      executeDeterministicStep: async (root, cmd) => {
+        events.push(`verify:${cmd.executable}`);
+        const htmlExists = NodeFS.existsSync(NodePath.join(root, "index.html"));
+        return htmlExists
+          ? { exitCode: 0, outputSummary: "Verified index.html" }
+          : { exitCode: 1, outputSummary: "Missing HTML artifact" };
+      },
+    });
+
+    // 1. Read-only task: single researcher step, no write or git verification
+    const readPlan = engine.createPlan({
+      workspaceRoot: dir,
+      environmentId: "local",
+      threadId: "t-read",
+      task: "Summarize what is inside the current folder.",
+    });
+    expect(readPlan.steps).toHaveLength(1);
+    expect(readPlan.steps[0]?.role).toBe("researcher");
+    expect(readPlan.steps[0]?.permissionScope).toBe("read");
+
+    // 2. HTML creation in non-Git dir under Quota Saver: uses verify:html, not git status --short
+    const htmlPlan = engine.createPlan({
+      workspaceRoot: dir,
+      environmentId: "local",
+      threadId: "t-html",
+      task: "Create a simple HTML page in this directory.",
+      policy: "quota_saver",
+    });
+    expect(htmlPlan.steps.some((s) => s.command === "git status --short")).toBe(false);
+    expect(htmlPlan.steps.some((s) => s.command === "verify:html")).toBe(true);
+    const completedHtml = await engine.approveAndRun(htmlPlan.workflowId);
+    expect(completedHtml.status).toBe("completed");
+    expect(NodeFS.existsSync(NodePath.join(dir, "index.html"))).toBe(true);
+    // Verification ran AFTER implementer completed
+    expect(events.indexOf("verify:verify:html")).toBeGreaterThan(
+      events.indexOf("done:implementer:codex-1"),
+    );
+
+    // 3. Multi-provider workflow: distinct implementer + reviewer providers invoked
+    events.length = 0;
+    const multiPlan = engine.createPlan({
+      workspaceRoot: dir,
+      environmentId: "local",
+      threadId: "t-multi",
+      task: "Implement feature and independently review changes with HTML verification.",
+      policy: "balanced",
+    });
+    const completedMulti = await engine.approveAndRun(multiPlan.workflowId);
+    expect(completedMulti.status).toBe("completed");
+    const invokedProviders = new Set(
+      completedMulti.steps.filter((s) => s.kind === "agent").map((s) => s.providerInstanceId),
+    );
+    expect(invokedProviders.size).toBeGreaterThanOrEqual(2);
   });
 });

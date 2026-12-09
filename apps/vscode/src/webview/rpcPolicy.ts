@@ -391,6 +391,7 @@ export function scopeShellStream(
       case "snapshot": {
         const projects = item.snapshot.projects.filter(permitsProjectOrRoot);
         const permittedProjectIds = new Set(projects.map((p) => p.id));
+        const isEnrichmentRefresh = item.resolvedRepositoryIdentityRoots !== undefined;
         const threads = item.snapshot.threads.filter(
           (thread) =>
             (permitsProject(thread.projectId) || permittedProjectIds.has(thread.projectId)) &&
@@ -401,11 +402,14 @@ export function scopeShellStream(
             (permitsProject(thread.projectId) || permittedProjectIds.has(thread.projectId)) &&
             (pinnedThread === undefined || pinnedThread === thread.id),
         );
-        visibleThreads.clear();
-        visibleProjects.clear();
+        if (!isEnrichmentRefresh) {
+          visibleThreads.clear();
+          visibleProjects.clear();
+        }
         for (const thread of [...threads, ...archivedThreads]) visibleThreads.add(thread.id);
         for (const project of projects) visibleProjects.add(project.id);
         return {
+          ...item,
           kind: "snapshot",
           snapshot: {
             schemaVersion: item.snapshot.schemaVersion,

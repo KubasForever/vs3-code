@@ -24,6 +24,30 @@ import { WorkflowStore } from "./WorkflowStore.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
+const ACTIVE_RUN_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+
+function findHtmlArtifacts(rootDir: string, depth = 0): string[] {
+  if (depth > 2) return [];
+  const found: string[] = [];
+  try {
+    for (const entry of NodeFS.readdirSync(rootDir, { withFileTypes: true })) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      const fullPath = `${rootDir}/${entry.name}`;
+      if (entry.isFile() && /\.html?$/i.test(entry.name)) {
+        const content = NodeFS.readFileSync(fullPath, "utf8");
+        if (content.trim().length > 0 && /<[a-z!]/i.test(content)) {
+          found.push(entry.name);
+        }
+      } else if (entry.isDirectory()) {
+        found.push(...findHtmlArtifacts(fullPath, depth + 1));
+      }
+    }
+  } catch {
+    // Ignore unreadable directories
+  }
+  return found;
+}
+
 export interface OrchestrationSnapshot {
   readonly mode: ExecutionMode;
   readonly policy: RoutingPolicy;
@@ -95,11 +119,17 @@ export class OrchestrationCoordinator {
           instanceId: req.providerInstanceId,
           model: req.model,
           prompt: req.prompt,
+          runtimeMode: req.step.permissionScope === "write" ? "full-access" : "approval-required",
         });
-        const deadline = Date.now() + 120_000;
+        const deadline = Date.now() + 180_000;
         let lastOutput = "";
         let lastToolCount = -1;
         while (Date.now() < deadline) {
+          const wf = this.#store.get(req.workflowId);
+          if (!wf || wf.status === "cancelled" || wf.status === "paused") {
+            await this.#runtime.cancelActiveTurn(threadId).catch(() => undefined);
+            throw new Error(`Workflow ${wf?.status ?? "cancelled"} while waiting for step.`);
+          }
           const projection = await this.#runtime.getThreadProjection(threadId);
           const assistantMsgs = projection.messages.filter((m) => m.role === "assistant");
           const currentOutput = assistantMsgs
@@ -118,19 +148,21 @@ export class OrchestrationCoordinator {
             });
           }
           const latestRun = projection.runs[projection.runs.length - 1];
-          if (latestRun && latestRun.status !== "running" && latestRun.status !== "queued") {
-            return {
-              threadId,
-              outputSummary: currentOutput || `Completed ${req.step.role}`,
-              toolSummaries: toolSummaries.length > 0 ? toolSummaries : undefined,
-            };
+          if (latestRun && !ACTIVE_RUN_STATUSES.has(latestRun.status)) {
+            if (latestRun.status === "completed") {
+              return {
+                threadId,
+                outputSummary: currentOutput || `Completed ${req.step.role}`,
+                toolSummaries: toolSummaries.length > 0 ? toolSummaries : undefined,
+              };
+            }
+            const errDetail = currentOutput || `Agent run ended with status "${latestRun.status}".`;
+            throw new Error(errDetail);
           }
           await new Promise((r) => setTimeout(r, 400));
         }
-        return {
-          threadId,
-          outputSummary: `Step ${req.step.id} finished`,
-        };
+        await this.#runtime.cancelActiveTurn(threadId).catch(() => undefined);
+        throw new Error(`Agent step "${req.step.title}" timed out waiting for completion.`);
       },
       executeDeterministicStep: async (workspaceRoot, command) => {
         this.#trustGuard.assertCanStartManagedServer();
@@ -138,6 +170,20 @@ export class OrchestrationCoordinator {
         const canonicalExpected = NodeFS.realpathSync(this.#workspaceRoot);
         if (canonicalRoot !== canonicalExpected) {
           throw new Error("Deterministic command cwd escapes authorized workspace root.");
+        }
+        if (command.executable === "verify:html") {
+          const htmlFiles = findHtmlArtifacts(canonicalRoot);
+          if (htmlFiles.length === 0) {
+            return {
+              exitCode: 1,
+              outputSummary:
+                "No non-empty HTML file was found in the workspace after implementation.",
+            };
+          }
+          return {
+            exitCode: 0,
+            outputSummary: `Verified HTML file(s): ${htmlFiles.join(", ")}`,
+          };
         }
         try {
           const { stdout, stderr } = await execFileAsync(command.executable, [...command.args], {

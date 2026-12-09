@@ -488,6 +488,7 @@ export class VsCodeClientRuntime {
     readonly instanceId?: ProviderInstanceId;
     readonly model?: string;
     readonly prompt: string;
+    readonly runtimeMode?: "approval-required" | "full-access";
     readonly workspaceStrategy?: OrchestrationV2ThreadLaunchWorkspaceStrategy;
   }): Promise<ThreadId> {
     this.#trustGuard.assertCanRunWorkspaceWrite("launchThreadTurn");
@@ -504,7 +505,7 @@ export class VsCodeClientRuntime {
           instanceId: params.instanceId ?? ProviderInstanceId.make("devReplay"),
           model: params.model ?? "multi-turn",
         },
-        runtimeMode: "approval-required",
+        runtimeMode: params.runtimeMode ?? "approval-required",
         interactionMode: "default",
         workspaceStrategy: params.workspaceStrategy ?? { type: "root" },
         initialMessage: {

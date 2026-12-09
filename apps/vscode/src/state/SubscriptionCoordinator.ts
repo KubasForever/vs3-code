@@ -178,6 +178,7 @@ export class SubscriptionCoordinator {
           this.#runtime.createProject(root, title),
         );
       } catch (err) {
+        this.#attemptedRegistrationRoots.delete(dedupeKey);
         this.#logger.warn(
           "SubscriptionCoordinator",
           `Auto-registration failed for '${folder.canonicalPath}': ${String(err)}`,

@@ -6,6 +6,8 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { isElectron } from "../env";
+import { buildThreadRouteParams } from "../threadRoutes";
+import { isVs3ExtensionWebview } from "../vs3ExtensionCapabilities";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { Button } from "../components/ui/button";
@@ -64,6 +66,27 @@ function IndexDraftLanding() {
       return;
     }
     startedAttemptRef.current = attempt;
+    if (isVs3ExtensionWebview()) {
+      const latestThread = [...threads]
+        .filter(
+          (t) =>
+            t.environmentId === mostRecentProject.environmentId &&
+            t.projectId === mostRecentProject.id &&
+            t.archivedAt == null,
+        )
+        .sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))[0];
+      if (latestThread) {
+        void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams({
+            environmentId: latestThread.environmentId,
+            threadId: latestThread.id,
+          }),
+          replace: true,
+        });
+        return;
+      }
+    }
     void handleNewThread(projectRef, { replace: true })
       .then((opened) => {
         if (opened === null) {
@@ -73,7 +96,7 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, mostRecentProject, router, threads]);
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

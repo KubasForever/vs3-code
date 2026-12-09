@@ -251,10 +251,12 @@ const Vs3CompactPlanOverview = memo(function Vs3CompactPlanOverview({
   plan,
   providers,
   lastError,
+  onDismiss,
 }: {
   readonly plan: Vs3WorkflowPlan;
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly lastError?: string | null | undefined;
+  readonly onDismiss?: (() => void) | undefined;
 }) {
   const defaultExpanded =
     plan.status === "awaiting_approval" ||
@@ -317,11 +319,16 @@ const Vs3CompactPlanOverview = memo(function Vs3CompactPlanOverview({
               <PlayIcon className="size-3" />
               Approve &amp; Run
             </Button>
-          ) : (
-            <Badge variant="outline" size="sm">
-              {POLICY_LABELS[plan.policy] ?? plan.policy}
-            </Badge>
-          )}
+          ) : isTerminal && onDismiss ? (
+            <Button
+              size="icon-micro"
+              variant="ghost"
+              aria-label="Dismiss execution plan summary"
+              onClick={onDismiss}
+            >
+              <XIcon className="size-3" />
+            </Button>
+          ) : null}
         </div>
       </div>
       {plan.status === "running" ? (
@@ -567,6 +574,7 @@ export const Vs3OrchestratorPanel = memo(function Vs3OrchestratorPanel({
   readonly activeThreadId: string | null;
 }) {
   const [snapshot, setSnapshot] = useState<Vs3OrchestrationSnapshot>(vs3GetOrchestrationSnapshot);
+  const [dismissedIds, setDismissedIds] = useState<ReadonlySet<string>>(() => new Set());
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId ?? (null as never))) ?? [];
 
@@ -588,13 +596,14 @@ export const Vs3OrchestratorPanel = memo(function Vs3OrchestratorPanel({
     threadWorkflows[0] ??
     null;
 
-  if (!activePlan) return null;
+  if (!activePlan || dismissedIds.has(activePlan.workflowId)) return null;
 
   return (
     <Vs3CompactPlanOverview
       plan={activePlan}
       providers={providers}
       lastError={snapshot.lastError}
+      onDismiss={() => setDismissedIds((prev) => new Set([...prev, activePlan.workflowId]))}
     />
   );
 });
