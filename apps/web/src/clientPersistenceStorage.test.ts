@@ -33,10 +33,33 @@ function getTestWindow(): Window & typeof globalThis {
 afterEach(() => {
   vi.resetModules();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
 describe("clientPersistenceStorage", () => {
+  it.each([
+    { webview: true, stored: undefined, expected: true },
+    { webview: true, stored: {}, expected: true },
+    { webview: true, stored: { mathRenderingEnabled: false }, expected: false },
+    { webview: true, stored: { mathRenderingEnabled: true }, expected: true },
+    { webview: false, stored: {}, expected: false },
+  ])(
+    "resolves math defaults and opt-out for $webview / $stored",
+    async ({ webview, stored, expected }) => {
+      vi.stubEnv("VS3CODE_WEBVIEW", webview ? "true" : undefined);
+      const testWindow = getTestWindow();
+      if (stored) {
+        testWindow.localStorage.setItem("t3code:client-settings:v1", JSON.stringify(stored));
+      }
+      const { DEFAULT_BROWSER_CLIENT_SETTINGS, readBrowserClientSettings } =
+        await import("./clientPersistenceStorage");
+      expect(
+        (readBrowserClientSettings() ?? DEFAULT_BROWSER_CLIENT_SETTINGS).mathRenderingEnabled,
+      ).toBe(expected);
+    },
+  );
+
   it.each(['{"wordWrap":"invalid"}'])(
     "does not treat invalid saved settings as absent: %s",
     async (value) => {

@@ -1,8 +1,18 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import {
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ThreadId,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { runEfficiencyBenchmark } from "../../src/orchestration/EfficiencyBenchmark.ts";
 import {
   buildRoleContextHandoff,
@@ -24,6 +34,14 @@ import {
   WorkflowEngine,
 } from "../../src/orchestration/WorkflowEngine.ts";
 import { reconcileInterruptedPlan, WorkflowStore } from "../../src/orchestration/WorkflowStore.ts";
+import { OrchestrationCoordinator } from "../../src/orchestration/OrchestrationCoordinator.ts";
+import {
+  captureHtmlArtifact,
+  resolveHtmlArtifact,
+  verifyHtmlArtifact,
+} from "../../src/orchestration/HtmlArtifactVerification.ts";
+import { TrustGuard } from "../../src/security/TrustGuard.ts";
+import { ViewStateStore } from "../../src/state/ViewStateStore.ts";
 
 const tempDirs: string[] = [];
 function makeTempDir(): string {
@@ -696,5 +714,256 @@ describe("M8 Intelligent Quota-Aware Multi-Agent Orchestration", () => {
       completedMulti.steps.filter((s) => s.kind === "agent").map((s) => s.providerInstanceId),
     );
     expect(invokedProviders.size).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("M8.5.2 workflow execution boundary", () => {
+  function coordinatorFixture(trusted = true, canOperate = true) {
+    const workspaceRoot = makeTempDir();
+    const environmentId = EnvironmentId.make("fixture-environment");
+    const projectId = ProjectId.make("fixture-project");
+    const viewStore = new ViewStateStore();
+    const trustGuard = new TrustGuard({
+      isTrusted: trusted,
+      workspaceFolders: [{ name: "fixture", scheme: "file", fsPath: workspaceRoot }],
+      onDidGrantWorkspaceTrust: () => ({ dispose: () => undefined }),
+    });
+    const providers = [
+      "codex",
+      "claudeAgent",
+      "opencode",
+      "antigravity",
+      "cursor",
+      "kiro",
+      "fx",
+      "pi",
+      "acpRegistry",
+    ].map((driver) => makeProvider({ driver, instanceId: driver }));
+    const launchThreadTurn = vi.fn(() => {
+      throw new Error("Unverified provider dispatch reached the transport");
+    });
+    const runtime = {
+      activeEnvironmentId: environmentId,
+      getServerConfig: vi.fn(async () => ({ environment: { environmentId }, providers })),
+      managedSession: () => ({
+        authenticated: true,
+        permissions: canOperate ? [AuthOrchestrationOperateScope, AuthFilesystemReadScope] : [],
+      }),
+      createProject: vi.fn(async () => projectId),
+      ensureThread: vi.fn(async ({ threadId }: { threadId: ThreadId }) => threadId),
+      getThreadProjection: vi.fn(async () => ({ thread: { projectId, worktreePath: null } })),
+      launchThreadTurn,
+    };
+    const storageDir = makeTempDir();
+    const coordinator = new OrchestrationCoordinator({
+      storageDir,
+      runtime,
+      trustGuard,
+      viewStore,
+      workspaceRoot,
+    });
+    return { coordinator, runtime, workspaceRoot, storageDir, providers };
+  }
+
+  it("blocks read and write plans before any provider dispatch or dependent verification", async () => {
+    const { coordinator, runtime, providers } = coordinatorFixture();
+    for (const [index, provider] of providers.entries()) {
+      const plan = await coordinator.createPlan({
+        task: "Create an index.html file containing a heading saying VS3 Code Test.",
+        threadId: `parent-${index}`,
+        permissionPolicy: "write",
+      });
+      const result = await coordinator.approveAndRun(
+        plan.workflowId,
+        new Map(
+          plan.steps
+            .filter((step) => step.kind === "agent")
+            .map((step) => [step.id, { instanceId: provider.instanceId, model: "model-pro" }]),
+        ),
+      );
+      expect(result.status).toBe("blocked");
+      expect(result.error).toMatch(/No provider has verified/);
+      expect(result.usedAgentRuns).toBe(0);
+      expect(result.usedDeterministicOps).toBe(0);
+      expect(result.steps.every((step) => step.threadId === undefined)).toBe(true);
+    }
+    const read = await coordinator.createPlan({
+      task: "Summarize the workspace.",
+      threadId: "read-only-parent",
+      permissionPolicy: "read",
+    });
+    expect(
+      read.steps.every((step) => step.kind === "agent" && step.permissionScope === "read"),
+    ).toBe(true);
+    expect((await coordinator.approveAndRun(read.workflowId)).status).toBe("blocked");
+    expect(runtime.launchThreadTurn).not.toHaveBeenCalled();
+  });
+
+  it("checks workspace trust, environment scopes, and parent identity on the production coordinator", async () => {
+    const restricted = coordinatorFixture(false);
+    const input = { task: "Summarize the workspace.", threadId: "parent" };
+    await expect(restricted.coordinator.createPlan(input)).rejects.toThrow(/Restricted Mode/);
+    expect(restricted.runtime.getServerConfig).not.toHaveBeenCalled();
+
+    const narrow = coordinatorFixture(true, false);
+    await expect(narrow.coordinator.createPlan(input)).rejects.toThrow(/orchestration:operate/);
+    expect(narrow.runtime.createProject).not.toHaveBeenCalled();
+
+    const { coordinator, runtime } = coordinatorFixture();
+    await expect(coordinator.createPlan({ ...input, projectId: "unrelated" })).rejects.toThrow(
+      /selected project does not match/i,
+    );
+    expect(runtime.ensureThread).not.toHaveBeenCalled();
+
+    const plan = await coordinator.createPlan(input);
+    coordinator.setActiveThread("different-parent");
+    await expect(coordinator.approveAndRun(plan.workflowId)).rejects.toThrow(/parent conversation/);
+    coordinator.setActiveThread("parent");
+    await coordinator.cancel(plan.workflowId);
+    await expect(coordinator.approveAndRun(plan.workflowId)).rejects.toThrow(/awaiting approval/);
+  });
+
+  it("blocks an existing verification command before OS execution", async () => {
+    const { coordinator, storageDir, workspaceRoot, runtime } = coordinatorFixture();
+    const plan = await coordinator.createPlan({
+      task: "Run the workspace test suite with npm",
+      threadId: "parent",
+      verificationCommand: "npm test",
+    });
+    new WorkflowStore(storageDir).upsert({
+      ...plan,
+      steps: plan.steps.map((step) =>
+        step.kind === "agent" ? { ...step, status: "completed" } : step,
+      ),
+    });
+    const reopened = new OrchestrationCoordinator({
+      workspaceRoot,
+      storageDir,
+      runtime,
+      trustGuard: new TrustGuard({
+        isTrusted: true,
+        workspaceFolders: [{ name: "fixture", scheme: "file", fsPath: workspaceRoot }],
+        onDidGrantWorkspaceTrust: () => ({ dispose: () => undefined }),
+      }),
+      viewStore: new ViewStateStore(),
+    });
+    reopened.setActiveThread("parent");
+    const result = await reopened.approveAndRun(plan.workflowId);
+    expect(result.status).toBe("failed");
+    expect(result.steps.find((step) => step.kind === "deterministic")?.outputSummary).toMatch(
+      /separate execution authorization and sandbox/,
+    );
+  });
+  it.each(["disconnect", "cancel"] as const)(
+    "V09 prevents retries and verification after %s with a dispatched step",
+    async (finish) => {
+      const storage = makeTempDir();
+      const store = new WorkflowStore(storage);
+      const dispatched = Promise.withResolvers<void>();
+      const providerOutcome = Promise.withResolvers<never>();
+      const executeAgentStep = vi.fn(() => {
+        dispatched.resolve();
+        return providerOutcome.promise;
+      });
+      const executeDeterministicStep = vi.fn(async () => ({ exitCode: 0, outputSummary: "" }));
+      const providers = ["codex", "claudeAgent"].map((driver) =>
+        makeProvider({ driver, instanceId: driver }),
+      );
+      const engine = new WorkflowEngine({
+        store,
+        getProviders: () => providers,
+        executeAgentStep,
+        executeDeterministicStep,
+      });
+      const plan = engine.createPlan({
+        workspaceRoot: makeTempDir(),
+        environmentId: "fixture-environment",
+        threadId: "fixture-parent",
+        task: "Create an index.html file containing a heading saying VS3 Code Test.",
+      });
+      const execution = engine.approveAndRun(plan.workflowId);
+      await dispatched.promise;
+      expect(store.get(plan.workflowId)?.steps.find((step) => step.kind === "agent")?.status).toBe(
+        "running",
+      );
+      expect(executeDeterministicStep).not.toHaveBeenCalled();
+      if (finish === "cancel") await engine.cancel(plan.workflowId);
+      providerOutcome.reject(new Error("Transport closed with unknown outcome"));
+      const settled = await execution;
+      const expected = finish === "cancel" ? "cancelled" : "interrupted_unknown";
+      expect(settled.status).toBe(expected);
+      expect(settled.usedRetries).toBe(0);
+      expect(executeAgentStep).toHaveBeenCalledTimes(1);
+      expect(executeDeterministicStep).not.toHaveBeenCalled();
+      expect(new WorkflowStore(storage).get(plan.workflowId)?.status).toBe(expected);
+      expect(() => engine.resume(plan.workflowId)).toThrow();
+    },
+  );
+});
+
+describe("task-aware HTML verification in non-Git workspaces", () => {
+  const task = "Create an index.html file containing a heading saying VS3 Code Test.";
+  const expectedHtml = "<!doctype html><h1>VS3 <em>Code</em> Test</h1>";
+  const wrongHeading = "<h1>Other heading</h1>";
+
+  it.each([
+    { gate: "V01", after: { "index.html": expectedHtml }, expected: "Created" },
+    { gate: "V02", expected: undefined },
+    { gate: "V03", before: { "unrelated.html": expectedHtml }, expected: undefined },
+    { gate: "V04", before: { "index.html": wrongHeading }, expected: undefined },
+    {
+      gate: "V05",
+      before: { "index.html": wrongHeading },
+      after: { "index.html": expectedHtml },
+      expected: "Modified",
+    },
+    { gate: "V06", after: { "src/index.html": expectedHtml }, expected: undefined },
+    {
+      gate: "V07",
+      after: { "dist/index.html": expectedHtml, "coverage/index.html": expectedHtml },
+      expected: undefined,
+    },
+    { gate: "V08", before: { "index.html": expectedHtml }, expected: "Already satisfied" },
+    {
+      gate: "hidden or fake heading",
+      after: {
+        "index.html": `<script>${expectedHtml}</script><!--${expectedHtml}--><div hidden>${expectedHtml}</div>`,
+      },
+      expected: undefined,
+    },
+  ])("$gate checks the exact file and heading", ({ before, after, expected }) => {
+    const workspace = makeTempDir();
+    const write = (files: Record<string, string> | undefined) => {
+      for (const [name, content] of Object.entries(files ?? {})) {
+        const path = NodePath.join(workspace, name);
+        NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
+        NodeFS.writeFileSync(path, content);
+      }
+    };
+    const target = resolveHtmlArtifact(task)!;
+    expect(target).toEqual({ filename: "index.html", heading: "VS3 Code Test" });
+    write(before);
+    const snapshot = captureHtmlArtifact(workspace, target);
+    write(after);
+    const result = verifyHtmlArtifact(workspace, target, snapshot);
+    expect(result.exitCode).toBe(expected ? 0 : 1);
+    if (expected) expect(result.outputSummary).toContain(expected);
+    expect(NodeFS.existsSync(NodePath.join(workspace, ".git"))).toBe(false);
+  });
+
+  it("rejects links to an out-of-workspace canary", () => {
+    if (HostProcess.Platform.defaultValue() === "win32") return;
+    const workspace = makeTempDir();
+    const outside = NodePath.join(makeTempDir(), "canary.html");
+    NodeFS.writeFileSync(outside, expectedHtml);
+    const target = resolveHtmlArtifact(task)!;
+    const before = captureHtmlArtifact(workspace, target);
+    const inside = NodePath.join(workspace, "index.html");
+    NodeFS.symlinkSync(outside, inside);
+    expect(verifyHtmlArtifact(workspace, target, before).exitCode).toBe(1);
+    NodeFS.unlinkSync(inside);
+    NodeFS.linkSync(outside, inside);
+    expect(verifyHtmlArtifact(workspace, target, before).exitCode).toBe(1);
+    expect(NodeFS.readFileSync(outside, "utf8")).toBe(expectedHtml);
   });
 });

@@ -14,11 +14,12 @@ const { chromium } = NodeModule.createRequire(
 
 const extensionDir = NodeURL.fileURLToPath(new URL("../../", import.meta.url));
 const repoRoot = NodePath.resolve(extensionDir, "../..");
-const previousVersion = process.env.VS3CODE_E2E_PREVIOUS_VERSION ?? "0.1.0-alpha.6";
-const candidateVersion = process.env.VS3CODE_E2E_VERSION ?? "0.1.0-alpha.7";
+const previousVersion = process.env.VS3CODE_E2E_PREVIOUS_VERSION ?? "0.1.0-alpha.19";
+const candidateVersion = process.env.VS3CODE_E2E_VERSION ?? "0.1.0-alpha.20";
 const releaseVsix = (version) =>
   NodePath.resolve(repoRoot, "release", `vs3-code-${version}-darwin-arm64.vsix`);
 const previousVsixPath = releaseVsix(previousVersion);
+const previousExtensionDir = process.env.VS3CODE_E2E_PREVIOUS_EXTENSION_DIR;
 const vsixPath = releaseVsix(candidateVersion);
 const executable =
   process.env.VS3CODE_VSCODE_EXECUTABLE ||
@@ -42,9 +43,13 @@ const fixtureBinary = NodePath.join(tempRoot, "agy");
 const fixtureAgent = NodePath.join(repoRoot, "apps/server/scripts/acp-mock-agent.ts");
 const replayAgent = NodePath.join(repoRoot, "apps/server/scripts/dev-replay-agent.ts");
 const testConversation = "Upgrade fixture conversation";
+const showcasePrompt = "Run showcase tour for reasoning, tools, and math.";
+const workflowTask = "Add unit tests and fix helper, max 3 model runs";
+const cancelledWorkflowTask = "Second workflow to cancel cleanly";
+const approvalPrompt = "Show the fixture write approval";
 const quote = (arg) => "'" + arg.replaceAll("'", "'\\''") + "'";
 const evidenceDir = NodePath.resolve(
-  process.env.VS3CODE_EVIDENCE_DIR || NodePath.join(repoRoot, "release", "evidence", "m62"),
+  process.env.VS3CODE_EVIDENCE_DIR || NodePath.join(repoRoot, "release", "evidence", "m852"),
 );
 
 await Promise.all([
@@ -292,7 +297,6 @@ async function closeVsCode(session) {
   await new Promise((resolve) => {
     const timer = setTimeout(() => {
       session.child.kill("SIGKILL");
-      resolve();
     }, 8_000);
     session.child.once("exit", () => {
       clearTimeout(timer);
@@ -300,6 +304,125 @@ async function closeVsCode(session) {
     });
     session.child.kill("SIGTERM");
   });
+}
+
+function managedProcesses(session) {
+  const instance = JSON.parse(
+    NodeFS.readFileSync(NodePath.join(stateDir, "vs3-server-instance.json"), "utf8"),
+  );
+  NodeAssert.equal(instance.stateDir, NodeFS.realpathSync(stateDir));
+  const processes = {
+    vscode: session.child.pid,
+    extensionHost: instance.ownerExtensionHostPid,
+    server: instance.pid,
+    ...(instance.supervisorPid ? { supervisor: instance.supervisorPid } : {}),
+  };
+  for (const pid of Object.values(processes)) {
+    NodeAssert.ok(Number.isInteger(pid) && pid > 0 && isProcessRunning(pid));
+  }
+  return processes;
+}
+
+function isProcessRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+    return false;
+  }
+}
+
+async function expectShowcaseRendering(frame) {
+  const response = frame
+    .locator('[data-message-role="assistant"]')
+    .filter({ hasText: "This turn is a replay." });
+  for (const selector of [
+    "strong",
+    "em",
+    "code",
+    "pre code",
+    "pre code span[style]",
+    "table",
+    ".katex math:not([display])",
+    "[data-vs3-display-math] math[display=block]",
+  ]) {
+    await response.locator(selector).first().waitFor({ timeout: 12_000 });
+  }
+}
+
+function readRestartSnapshot() {
+  const workflowFile = NodePath.join(legacyGlobalStorageDir, "orchestration-workflows.json");
+  const workflows = JSON.parse(NodeFS.readFileSync(workflowFile, "utf8")).workflows.filter(
+    (workflow) =>
+      workflow.originalTask === workflowTask || workflow.originalTask === cancelledWorkflowTask,
+  );
+  const blocked = workflows.find((workflow) => workflow.originalTask === workflowTask);
+  const cancelled = workflows.find((workflow) => workflow.originalTask === cancelledWorkflowTask);
+  NodeAssert.equal(workflows.length, 2);
+  NodeAssert.equal(blocked?.status, "blocked");
+  NodeAssert.equal(cancelled?.status, "cancelled");
+  NodeAssert.equal(blocked.threadId, cancelled.threadId);
+  NodeAssert.ok(workflows.every((workflow) => workflow.usedAgentRuns === 0));
+
+  const database = new NodeSqlite.DatabaseSync(
+    NodePath.join(stateDir, "userdata", "statev2.sqlite"),
+    { readOnly: true },
+  );
+  try {
+    const threads = database
+      .prepare(
+        "SELECT thread_id, project_id, title, runtime_mode, default_provider FROM orchestration_v2_projection_threads WHERE title = ? OR thread_id = ? OR thread_id IN (SELECT thread_id FROM orchestration_v2_projection_messages WHERE role = 'user' AND json_extract(payload_json, '$.text') IN (?, ?)) ORDER BY thread_id",
+      )
+      .all(testConversation, blocked.threadId, showcasePrompt, approvalPrompt);
+    NodeAssert.ok(threads.some((thread) => thread.thread_id === blocked.threadId));
+    NodeAssert.ok(threads.some((thread) => thread.title === testConversation));
+    const conversations = threads.map((thread) => {
+      const byThread = (sql) => database.prepare(sql).all(thread.thread_id);
+      const messages = byThread(
+        "SELECT message_id, run_id, role, streaming, payload_json FROM orchestration_v2_projection_messages WHERE thread_id = ? ORDER BY created_at, rowid",
+      ).map(({ payload_json, ...message }) => ({ ...message, payload: JSON.parse(payload_json) }));
+      const runs = byThread(
+        "SELECT * FROM orchestration_v2_projection_runs WHERE thread_id = ? ORDER BY ordinal",
+      );
+      const items = byThread(
+        "SELECT * FROM orchestration_v2_projection_turn_items WHERE thread_id = ? ORDER BY ordinal",
+      );
+      const checkpoints = byThread(
+        "SELECT * FROM orchestration_v2_projection_checkpoints WHERE thread_id = ? ORDER BY ordinal_within_scope",
+      );
+      if (messages.length > 0) {
+        NodeAssert.ok(messages.some((message) => message.role === "user" && message.payload.text));
+        NodeAssert.ok(
+          messages.some((message) => message.role === "assistant" && message.payload.text),
+        );
+        NodeAssert.ok(messages.every((message) => message.streaming === 0));
+        NodeAssert.ok(runs.some((run) => run.status === "completed"));
+      }
+      if (messages.some((message) => message.payload.text === showcasePrompt)) {
+        NodeAssert.ok(
+          items.some((item) => item.type === "file_change" && item.status === "completed"),
+        );
+        NodeAssert.ok(
+          items.some((item) => item.type === "command_execution" && item.status === "completed"),
+        );
+      }
+      return { thread, messages, runs, items, checkpoints };
+    });
+    for (const prompt of [testConversation, showcasePrompt, approvalPrompt]) {
+      NodeAssert.ok(
+        conversations.some((conversation) =>
+          conversation.messages.some(
+            (message) => message.role === "user" && message.payload.text === prompt,
+          ),
+        ),
+        `Expected persisted conversation for ${prompt}`,
+      );
+    }
+    return { workspace: NodeFS.realpathSync(workspaceDir), workflows, conversations };
+  } finally {
+    database.close();
+  }
 }
 
 async function runCommandPalette(page, commandTitle, excludeTerms = []) {
@@ -851,8 +974,23 @@ if (process.env.VS3CODE_E2E_CLEAN === "1") {
 const verificationFailures = [];
 try {
   // Start the previous installed extension, complete a free fixture turn and retain its data.
-  console.log("[vs3-install] Installing the baseline VSIX and seeding the isolated replay fixture");
-  install(previousVsixPath);
+  if (previousExtensionDir) {
+    const baseline = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(previousExtensionDir, "package.json"), "utf8"),
+    );
+    NodeAssert.equal(baseline.publisher, "kubasforever");
+    NodeAssert.equal(baseline.name, "vs3-code");
+    NodeAssert.equal(baseline.version, previousVersion);
+    NodeFS.cpSync(
+      previousExtensionDir,
+      NodePath.join(extensionsDir, `kubasforever.vs3-code-${previousVersion}`),
+      { recursive: true },
+    );
+    console.log("[vs3-install] Copied the installed baseline extension to the isolated profile");
+  } else {
+    console.log("[vs3-install] Installing the baseline VSIX in the isolated profile");
+    install(previousVsixPath);
+  }
   const originalSettings = JSON.parse(await NodeFSP.readFile(serverSettingsPath, "utf8"));
   await NodeFSP.writeFile(
     serverSettingsPath,
@@ -897,12 +1035,17 @@ try {
     await previousSettings.getByText(oldPage, { exact: true }).first().click();
     const renderMath = previousSettings.getByRole("switch", { name: "Render math", exact: true });
     await renderMath.waitFor();
-    if ((await renderMath.getAttribute("aria-checked")) === "false") await renderMath.click();
-    NodeAssert.equal(await renderMath.getAttribute("aria-checked"), "true");
+    if ((await renderMath.getAttribute("aria-checked")) === "true") {
+      await renderMath.click();
+    } else {
+      await renderMath.click();
+      await renderMath.click();
+    }
+    NodeAssert.equal(await renderMath.getAttribute("aria-checked"), "false");
     await previousSettings.locator("body").evaluate(() => {
       const raw = localStorage.getItem("t3code:client-settings:v1");
-      if (JSON.parse(raw ?? "{}").mathRenderingEnabled !== true) {
-        throw new Error("The baseline did not persist the non-default math preference");
+      if (JSON.parse(raw ?? "{}").mathRenderingEnabled !== false) {
+        throw new Error("The baseline did not persist the explicit math opt-out");
       }
     });
   } catch (error) {
@@ -934,6 +1077,8 @@ try {
   );
   // 2. Trusted launch with Explorer (left), hello.ts (center), VS3 Code Secondary Side Bar (right).
   console.log("[vs3-install] Launching the installed candidate in trusted workspace...");
+  let beforeRestart;
+  let previousProcesses;
   const session1 = await launchInstalledVsCode({
     targetWorkspace: workspaceDir,
     openFile: sampleFile,
@@ -1054,8 +1199,8 @@ try {
     await renderMath.waitFor();
     NodeAssert.equal(
       await renderMath.getAttribute("aria-checked"),
-      "true",
-      "preserved baseline math preference",
+      "false",
+      "preserved the explicit Alpha 19 math opt-out",
     );
     console.log("[vs3-install] Relocated Render math preference survived the upgrade");
     console.log(
@@ -1304,9 +1449,9 @@ try {
       await sidebarFrame.getByRole("menuitemradio", { name: "Supervised", exact: true }).click();
       await session1.page.keyboard.press("Escape");
       const composer = composerIn(sidebarFrame);
-      await composer.fill("Show the fixture write approval");
+      await composer.fill(approvalPrompt);
       await composer.press("Enter");
-      await sidebarFrame.getByText("Show the fixture write approval", { exact: true }).waitFor();
+      await sidebarFrame.getByText(approvalPrompt, { exact: true }).waitFor();
       const approve = sidebarFrame.getByRole("button", { name: "Approve", exact: true }).first();
       await approve.waitFor({ timeout: 25_000 });
       await checkComposer(sidebarFrame);
@@ -1477,10 +1622,17 @@ try {
           }
         }
       }
+      await sidebarFrame.locator("body").evaluate(() => {
+        const key = "t3code:client-settings:v1";
+        const settings = JSON.parse(localStorage.getItem(key) ?? "{}");
+        delete settings.mathRenderingEnabled;
+        localStorage.setItem(key, JSON.stringify(settings));
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+      });
       await selectModel(sidebarFrame, "Showcase");
       const composer = sidebarFrame.locator('[contenteditable="true"]').first();
       await composer.click();
-      await composer.fill("Run showcase tour for reasoning, tools, and math.");
+      await composer.fill(showcasePrompt);
       await composer.press("Enter");
       const approve = sidebarFrame.getByRole("button", { name: "Approve", exact: true }).first();
       await approve.waitFor({ state: "visible", timeout: 20_000 });
@@ -1493,22 +1645,12 @@ try {
         .getByText(/I added/i)
         .first()
         .waitFor({ timeout: 10_000 });
-      await sidebarFrame
-        .getByText(/\\int_0\^1/i)
-        .first()
-        .waitFor({ timeout: 10_000 });
+      await expectShowcaseRendering(sidebarFrame);
       await screenshot(session1.page, "showcase-reasoning-tools-math");
-      await sidebarFrame.locator("body").evaluate(() => {
-        const raw = window.localStorage.getItem("t3code:client-settings:v1");
-        const parsed = raw ? JSON.parse(raw) : {};
-        parsed.mathRenderingEnabled = true;
-        window.localStorage.setItem("t3code:client-settings:v1", JSON.stringify(parsed));
-        window.dispatchEvent(new StorageEvent("storage", { key: "t3code:client-settings:v1" }));
-      });
-      console.log(
-        "[vs3-install] B07+B08 Showcase reasoning, tool calls, and math source (mathRenderingEnabled=false) verified",
-      );
+      console.log("[vs3-install] Showcase tools and default Markdown and KaTeX rendering passed");
     } catch (error) {
+      await screenshot(session1.page, "showcase-rendering-failure").catch(() => undefined);
+      console.error("[vs3-install] Showcase rendering check failed", error);
       verificationFailures.push(new Error("B07/B08 showcase flow", { cause: error }));
     }
 
@@ -1551,7 +1693,7 @@ try {
       }
       await screenshot(session1.page, "orchestrator-empty");
 
-      const task1 = "Add unit tests and fix helper, max 3 model runs";
+      const task1 = workflowTask;
       const composer = sidebarFrame.locator('[contenteditable="true"]').first();
       await composer.click();
       await composer.fill(task1);
@@ -1583,22 +1725,18 @@ try {
       }
       await sidebarFrame.getByRole("button", { name: /Approve & Run/i }).click();
       await sidebarFrame
-        .locator("[data-vs3-workflow-card]")
-        .getByText(/Completed/i)
-        .first()
-        .waitFor({ timeout: 35_000 });
-      await sidebarFrame
-        .getByText(/Workflow completed/i)
+        .getByText(/No provider has verified workspace restrictions/i)
         .first()
         .waitFor({ timeout: 10_000 });
-      await screenshot(session1.page, "orchestrator-completed");
+      await screenshot(session1.page, "orchestrator-blocked");
 
       // Consecutive workflow in same thread -> cancel
-      const task2 = "Second workflow to cancel cleanly";
       await composer.click();
-      await composer.fill(task2);
+      await composer.fill(cancelledWorkflowTask);
       await composer.press("Enter");
-      await sidebarFrame.getByText(task2, { exact: true }).waitFor({ timeout: 10_000 });
+      await sidebarFrame
+        .getByText(cancelledWorkflowTask, { exact: true })
+        .waitFor({ timeout: 10_000 });
       await sidebarFrame
         .getByRole("button", { name: /Cancel/i })
         .first()
@@ -1608,10 +1746,17 @@ try {
         .first()
         .waitFor({ timeout: 10_000 });
       await screenshot(session1.page, "orchestrator-cancelled");
-      await sidebarFrame.locator('[aria-label="Dismiss execution plan summary"]').first().click();
+      const cancelledCard = sidebarFrame
+        .locator("[data-vs3-workflow-card]")
+        .filter({ hasText: /Cancelled/i });
+      if (await cancelledCard.isVisible()) {
+        await cancelledCard.getByRole("button", { name: "Dismiss execution plan summary" }).click();
+      }
+      await cancelledCard.waitFor({ state: "hidden", timeout: 10_000 });
       await sidebarFrame
-        .locator("[data-vs3-orchestrator-panel]")
-        .waitFor({ state: "hidden", timeout: 10_000 });
+        .getByText(/No provider has verified workspace restrictions/i)
+        .first()
+        .waitFor();
 
       // New thread in Orchestrator mode must start clean & workspace-native (no project onboarding)
       await sidebarFrame.locator('[data-vs3-action="new-conversation"]').first().click();
@@ -1636,11 +1781,14 @@ try {
         .locator("[data-vs3-mode-menu]")
         .getByRole("menuitem", { name: /^Single Agent$/i })
         .click();
-      console.log("[vs3-install] M8.4 conversation-native Orchestrator workflow verified");
+      console.log(
+        "[vs3-install] M8.5.2 conversation-native Orchestrator blocks unverified execution",
+      );
     } catch (error) {
       await screenshot(session1.page, "orchestrator-failed").catch(() => {});
+      console.error("[vs3-install] Orchestrator flow failed", error);
       verificationFailures.push(
-        new Error("M8.4 Orchestrator installed workflow", { cause: error }),
+        new Error("M8.5.2 installed Orchestrator execution boundary", { cause: error }),
       );
       if (
         await sidebarFrame
@@ -1664,12 +1812,24 @@ try {
       NodeFS.existsSync(NodePath.join(stateDir, "userdata", "statev2.sqlite")),
       "Expected isolated userdata/statev2.sqlite to exist",
     );
+    beforeRestart = readRestartSnapshot();
+    previousProcesses = managedProcesses(session1);
+    await NodeFSP.writeFile(
+      NodePath.join(evidenceDir, "restart-before.json"),
+      JSON.stringify({ processes: previousProcesses, history: beforeRestart }, null, 2),
+    );
   } catch (error) {
     await screenshot(session1.page, "failure").catch(() => undefined);
     throw error;
   } finally {
     await closeVsCode(session1);
   }
+
+  NodeAssert.ok(beforeRestart && previousProcesses);
+  await expectFileSetting(
+    () => Object.values(previousProcesses).every((pid) => !isProcessRunning(pid)),
+    "VS Code, extension host, supervisor, and managed runtime stopped",
+  );
 
   // 3. Light theme + restart persistence check.
   console.log("[vs3-install] Testing Light theme + restart persistence...");
@@ -1694,17 +1854,58 @@ try {
     await session2.page.screenshot({
       path: NodePath.join(evidenceDir, "06-light-theme.png"),
     });
-    await sidebarFrame.locator('[data-vs3-action="history"]').first().click();
-    await sidebarFrame
-      .getByRole("combobox", { name: "Search threads" })
-      .waitFor({ timeout: 10_000 });
-    await sidebarFrame
-      .getByText(/Run showcase tour for reasoning/i)
-      .first()
-      .waitFor({ timeout: 10_000 });
-    await session2.page.screenshot({
-      path: NodePath.join(evidenceDir, "history-after-restart.png"),
-    });
+    const afterRestart = readRestartSnapshot();
+    NodeAssert.deepEqual(
+      afterRestart,
+      beforeRestart,
+      "persisted conversation and workflow records",
+    );
+    const replacementProcesses = managedProcesses(session2);
+    NodeAssert.notEqual(replacementProcesses.vscode, previousProcesses.vscode);
+    NodeAssert.notEqual(replacementProcesses.server, previousProcesses.server);
+    NodeAssert.notEqual(replacementProcesses.extensionHost, previousProcesses.extensionHost);
+    await NodeFSP.writeFile(
+      NodePath.join(evidenceDir, "restart-after.json"),
+      JSON.stringify({ processes: replacementProcesses, history: afterRestart }, null, 2),
+    );
+
+    for (const [index, conversation] of afterRestart.conversations.entries()) {
+      await sidebarFrame.locator('[data-vs3-action="history"]').first().click();
+      const search = sidebarFrame.getByRole("combobox", { name: "Search threads" });
+      await search.fill(conversation.thread.title);
+      await sidebarFrame
+        .getByRole("option", { name: conversation.thread.title, exact: false })
+        .click();
+      await search.waitFor({ state: "hidden" });
+      for (const message of conversation.messages.filter((entry) => entry.role === "user")) {
+        await sidebarFrame
+          .getByText(message.payload.text.trim(), { exact: true })
+          .first()
+          .waitFor({ timeout: 10_000 });
+      }
+      if (conversation.messages.some((message) => message.payload.text === showcasePrompt)) {
+        await expectShowcaseRendering(sidebarFrame);
+      } else {
+        const response = conversation.messages.findLast((entry) => entry.role === "assistant");
+        NodeAssert.ok(response);
+        await sidebarFrame
+          .getByText(response.payload.text.trim(), { exact: true })
+          .first()
+          .waitFor({ timeout: 10_000 });
+      }
+      if (
+        afterRestart.workflows.some(
+          (workflow) => workflow.threadId === conversation.thread.thread_id,
+        )
+      ) {
+        await sidebarFrame.getByText(workflowTask, { exact: true }).first().waitFor();
+        await sidebarFrame
+          .getByText(/Blocked/i)
+          .first()
+          .waitFor();
+      }
+      await screenshot(session2.page, `restored-conversation-${index + 1}`);
+    }
     await runCommandPalette(session2.page, "VS3 Code: Open Settings");
     const settings = session2.page
       .frameLocator("iframe.webview")

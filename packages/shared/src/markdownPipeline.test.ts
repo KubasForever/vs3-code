@@ -5,11 +5,13 @@ import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import type { Root, RootContent } from "mdast";
+import { toHtml } from "hast-util-to-html";
 import {
   CHAT_MARKDOWN_REHYPE_PLUGINS,
   CHAT_MARKDOWN_REMARK_PLUGINS,
   CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS,
   CHAT_USER_MARKDOWN_REMARK_PLUGINS,
+  createChatMarkdownFallback,
   remarkAssistantInsights,
 } from "./markdownPipeline.ts";
 
@@ -699,3 +701,33 @@ it.each([["default", CHAT_MARKDOWN_REMARK_PLUGINS]] as const)(
     expect(links(`\`\`\`\n${path}\n\`\`\``)).toEqual([]);
   },
 );
+
+it("renders rich Markdown with the webview policy and sanitizes raw HTML", () => {
+  const options = {
+    breaks: false,
+    escapeHtml: false,
+    skipHtml: false,
+    math: true,
+    insights: false,
+    userMessage: false,
+  };
+  const markdown = [
+    "**bold** and *italic* with `inline` plus $x^2$.",
+    "```ts\nconst value = 2;\n```",
+    "| Key | Value |\n| --- | --- |\n| a | b |",
+    "$$\nx^2\n$$",
+    "<script>fixture</script>",
+  ].join("\n\n");
+  const html = toHtml(createChatMarkdownFallback(options)(markdown));
+  expect(html).toContain(
+    '<strong>bold</strong> and <em>italic</em> with <code data-inline-code="">inline</code>',
+  );
+  expect(html).toContain('<pre><code class="language-ts">');
+  expect(html).toContain("<table>");
+  expect(html).toContain('class="language-math math-inline"');
+  expect(html).toContain('class="language-math math-display"');
+  expect(html).not.toContain("<script");
+
+  const optedOut = toHtml(createChatMarkdownFallback({ ...options, math: false })("$x^2$"));
+  expect(optedOut).toBe("<p>$x^2$</p>");
+});

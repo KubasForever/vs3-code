@@ -16,6 +16,7 @@ import {
   type WorkflowPlan,
   type WorkflowStep,
 } from "./OrchestrationContracts.ts";
+import { resolveHtmlArtifact } from "./HtmlArtifactVerification.ts";
 import { buildRoleContextHandoff, selectModelForRole } from "./ModelRouter.ts";
 import type { WorkflowStore } from "./WorkflowStore.ts";
 
@@ -34,6 +35,8 @@ export interface AgentExecutionRequest {
       }) => void)
     | undefined;
 }
+
+export class AgentDispatchRejected extends Error {}
 
 export interface AgentExecutionResult {
   readonly threadId: string;
@@ -59,10 +62,12 @@ export interface WorkflowEngineDeps {
   readonly store: WorkflowStore;
   readonly getProviders: () => ReadonlyArray<ServerProvider>;
   readonly getPreferences?: (() => OrchestrationPreferences) | undefined;
-  readonly executeAgentStep: (request: AgentExecutionRequest) => Promise<AgentExecutionResult>;
+  readonly executeAgentStep?: (request: AgentExecutionRequest) => Promise<AgentExecutionResult>;
+  readonly agentExecutionUnavailableReason?: string;
   readonly executeDeterministicStep: (
     workspaceRoot: string,
     command: StructuredDeterministicCommand,
+    plan: WorkflowPlan,
   ) => Promise<DeterministicExecutionResult>;
   readonly interruptThread?: ((threadId: string) => Promise<void>) | undefined;
   readonly allocateWorktree?:
@@ -169,6 +174,7 @@ export function detectWorkspaceCapabilities(workspaceRoot: string): {
  */
 export function discoverVerificationCommand(workspaceRoot: string, task: string): string | null {
   if (isReadOnlyTask(task)) return null;
+  if (resolveHtmlArtifact(task)) return "verify:html";
   const wantsTests = /\b(unit\s+tests?|test\s+suite|tests?|vitest|jest|typecheck|pytest)\b/i.test(
     task,
   );
@@ -702,6 +708,9 @@ export class WorkflowEngine {
     const existing = this.#deps.store.get(workflowId);
     if (!existing) throw new Error(`Unknown workflow: ${workflowId}`);
     this.#deps.assertAuthorized?.(existing.permissionPolicy);
+    if (existing.status !== "awaiting_approval") {
+      throw new Error("Only a workflow awaiting approval can be started.");
+    }
 
     const updatedSteps = existing.steps.map((step) => {
       const override = overrides?.get(step.id);
@@ -737,8 +746,13 @@ export class WorkflowEngine {
 
   pause(workflowId: string): WorkflowPlan {
     const plan = this.#deps.store.get(workflowId);
-    if (!plan || isTerminalWorkflowStatus(plan.status)) {
-      throw new Error(`Cannot pause workflow ${workflowId}`);
+    if (
+      !plan?.approvedAt ||
+      (plan.status !== "running" &&
+        plan.status !== "queued" &&
+        plan.status !== "awaiting_agent_approval")
+    ) {
+      throw new Error("Only an approved, active workflow can be paused.");
     }
     return this.#emit({ ...plan, status: "paused", updatedAt: new Date().toISOString() });
   }
@@ -747,9 +761,17 @@ export class WorkflowEngine {
     const plan = this.#deps.store.get(workflowId);
     if (!plan) throw new Error(`Unknown workflow: ${workflowId}`);
     if (plan.status === "interrupted_unknown") {
-      throw new Error(
-        "Cannot blindly resume an interrupted write workflow; reconcile workspace first.",
-      );
+      throw new Error("Cannot resume an interrupted workflow with an unknown execution outcome.");
+    }
+    if (!plan.approvedAt || plan.status !== "paused") {
+      throw new Error("Only an approved, paused workflow can be resumed.");
+    }
+    if (
+      plan.steps.some(
+        (step) => step.status === "running" || step.status === "awaiting_agent_approval",
+      )
+    ) {
+      throw new Error("The paused workflow has an unresolved execution outcome.");
     }
     this.#deps.assertAuthorized?.(plan.permissionPolicy);
     if (!this.#deps.store.acquireRunLock(workflowId)) {
@@ -772,20 +794,26 @@ export class WorkflowEngine {
   async cancel(workflowId: string): Promise<WorkflowPlan> {
     const plan = this.#deps.store.get(workflowId);
     if (!plan) throw new Error(`Unknown workflow: ${workflowId}`);
-    for (const step of plan.steps) {
-      if (step.status === "running" && step.threadId && this.#deps.interruptThread) {
-        await this.#deps.interruptThread(step.threadId).catch(() => undefined);
-      }
-    }
-    const cancelledSteps = plan.steps.map((s) =>
-      s.status === "completed" ? s : { ...s, status: "cancelled" as const },
-    );
-    return this.#emit({
+    if (isTerminalWorkflowStatus(plan.status)) return plan;
+    const cancelled = this.#emit({
       ...plan,
       status: "cancelled",
-      steps: cancelledSteps,
+      steps: plan.steps.map((step) =>
+        step.status === "completed" ? step : { ...step, status: "cancelled" },
+      ),
       updatedAt: new Date().toISOString(),
     });
+    const interrupt = this.#deps.interruptThread;
+    if (interrupt) {
+      await Promise.allSettled(
+        plan.steps.flatMap((step) =>
+          (step.status === "running" || step.status === "awaiting_agent_approval") && step.threadId
+            ? [interrupt(step.threadId)]
+            : [],
+        ),
+      );
+    }
+    return cancelled;
   }
 
   #runLoop(workflowId: string): Promise<WorkflowPlan> {
@@ -832,10 +860,11 @@ export class WorkflowEngine {
         (s) => s.status === "queued" && s.dependsOn.every((dep) => completedIds.has(dep)),
       );
       if (ready.length === 0) {
-        const hasFailed = plan.steps.some((s) => s.status === "failed" || s.status === "blocked");
+        const hasFailed = plan.steps.some((s) => s.status === "failed");
         return this.#emit({
           ...plan,
           status: hasFailed ? "failed" : "blocked",
+          error: plan.steps.find((step) => step.error)?.error,
           updatedAt: new Date().toISOString(),
         });
       }
@@ -875,8 +904,14 @@ export class WorkflowEngine {
         status: "running",
         startedAt: new Date().toISOString(),
       });
-      const res = await this.#deps.executeDeterministicStep(plan.workspaceRoot, parsed);
+      const res = await this.#deps
+        .executeDeterministicStep(plan.workspaceRoot, parsed, plan)
+        .catch((error: unknown) => ({
+          exitCode: 1,
+          outputSummary: error instanceof Error ? error.message : String(error),
+        }));
       const current = this.#deps.store.get(workflowId)!;
+      if (current.status !== "running") return;
       this.#emit({
         ...current,
         usedDeterministicOps: current.usedDeterministicOps + 1,
@@ -893,6 +928,16 @@ export class WorkflowEngine {
             : s,
         ),
         updatedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    const executeAgentStep = this.#deps.executeAgentStep;
+    if (!executeAgentStep) {
+      this.#updateStep(workflowId, stepId, {
+        status: "blocked",
+        error:
+          this.#deps.agentExecutionUnavailableReason ?? "Workflow agent execution is unavailable.",
       });
       return;
     }
@@ -1000,7 +1045,7 @@ export class WorkflowEngine {
     });
 
     try {
-      const result = await this.#deps.executeAgentStep({
+      const result = await executeAgentStep({
         workflowId,
         step: { ...step, providerInstanceId: instanceId, model, worktreePath },
         providerInstanceId: instanceId,
@@ -1060,8 +1105,10 @@ export class WorkflowEngine {
       });
     } catch (error) {
       const current = this.#deps.store.get(workflowId)!;
+      if (current.status !== "running") return;
       const latestStep = current.steps.find((s) => s.id === stepId)!;
       if (
+        error instanceof AgentDispatchRejected &&
         latestStep.retryCount < current.budget.maxRetries &&
         current.usedRetries < current.budget.maxRetries &&
         current.usedAgentRuns < current.budget.maxAgentRuns &&
@@ -1101,11 +1148,13 @@ export class WorkflowEngine {
       }
       this.#emit({
         ...current,
+        status: "interrupted_unknown",
+        error: "Agent execution ended without a confirmed outcome.",
         steps: current.steps.map((s) =>
           s.id === stepId
             ? {
                 ...s,
-                status: "failed" as const,
+                status: "interrupted_unknown" as const,
                 error: error instanceof Error ? error.message : String(error),
                 completedAt: new Date().toISOString(),
               }

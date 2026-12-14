@@ -1,14 +1,17 @@
-import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
-import * as NodeUtil from "node:util";
-import type {
-  ProviderDriverKind,
-  ProjectId,
-  ProviderInstanceId,
-  ServerProvider,
-  ThreadId,
+import {
+  AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
+  sessionGrantsScope,
+  type EnvironmentId,
+  type ProjectId,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+  type ServerProvider,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type { VsCodeClientRuntime } from "../runtime/VsCodeClientRuntime.ts";
+
 import type { TrustGuard } from "../security/TrustGuard.ts";
 import type { ViewStateStore } from "../state/ViewStateStore.ts";
 import type {
@@ -22,31 +25,25 @@ import type {
 import { WorkflowEngine } from "./WorkflowEngine.ts";
 import { WorkflowStore } from "./WorkflowStore.ts";
 
-const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
+import {
+  captureHtmlArtifact,
+  resolveHtmlArtifact,
+  verifyHtmlArtifact,
+} from "./HtmlArtifactVerification.ts";
 
-const ACTIVE_RUN_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
-
-function findHtmlArtifacts(rootDir: string, depth = 0): string[] {
-  if (depth > 2) return [];
-  const found: string[] = [];
-  try {
-    for (const entry of NodeFS.readdirSync(rootDir, { withFileTypes: true })) {
-      if (entry.name === ".git" || entry.name === "node_modules") continue;
-      const fullPath = `${rootDir}/${entry.name}`;
-      if (entry.isFile() && /\.html?$/i.test(entry.name)) {
-        const content = NodeFS.readFileSync(fullPath, "utf8");
-        if (content.trim().length > 0 && /<[a-z!]/i.test(content)) {
-          found.push(entry.name);
-        }
-      } else if (entry.isDirectory()) {
-        found.push(...findHtmlArtifacts(fullPath, depth + 1));
-      }
-    }
-  } catch {
-    // Ignore unreadable directories
-  }
-  return found;
-}
+type CoordinatorRuntime = Pick<
+  VsCodeClientRuntime,
+  "activeEnvironmentId" | "createProject" | "ensureThread"
+> & {
+  getServerConfig(): Promise<{
+    readonly environment: { readonly environmentId: EnvironmentId };
+    readonly providers: ReadonlyArray<ServerProvider>;
+  }>;
+  getThreadProjection(threadId: ThreadId): Promise<{
+    readonly thread: { readonly projectId: ProjectId; readonly worktreePath: string | null };
+  }>;
+  managedSession(environmentId: EnvironmentId): Parameters<typeof sessionGrantsScope>[0] | null;
+};
 
 export interface OrchestrationSnapshot {
   readonly mode: ExecutionMode;
@@ -59,7 +56,7 @@ export interface OrchestrationSnapshot {
 export class OrchestrationCoordinator {
   readonly #store: WorkflowStore;
   readonly #engine: WorkflowEngine;
-  readonly #runtime: VsCodeClientRuntime;
+  readonly #runtime: CoordinatorRuntime;
   readonly #trustGuard: TrustGuard;
   readonly #viewStore: ViewStateStore;
   readonly #workspaceRoot: string;
@@ -69,11 +66,11 @@ export class OrchestrationCoordinator {
   #activeThreadId: string | null = null;
   #preferences: OrchestrationPreferences;
   #cachedProviders: ReadonlyArray<ServerProvider> = [];
-  #projectId: ProjectId | undefined;
+  readonly #artifactBaselines = new Map<string, ReturnType<typeof captureHtmlArtifact>>();
 
   constructor(params: {
     readonly storageDir: string;
-    readonly runtime: VsCodeClientRuntime;
+    readonly runtime: CoordinatorRuntime;
     readonly trustGuard: TrustGuard;
     readonly viewStore: ViewStateStore;
     readonly workspaceRoot: string;
@@ -96,123 +93,29 @@ export class OrchestrationCoordinator {
           this.#trustGuard.assertCanRunWorkspaceWrite("orchestration.write");
         }
       },
-      executeAgentStep: async (req) => {
-        const config = await this.#runtime.getServerConfig();
-        this.#cachedProviders = config.providers;
-        const projects = this.#viewStore.getProjects(config.environment.environmentId);
-        const norm = (p: string) => {
-          try {
-            return NodeFS.realpathSync(p);
-          } catch {
-            return p;
-          }
-        };
-        const targetRoot = norm(this.#workspaceRoot);
-        const existingProject =
-          projects.find((p) => norm(p.workspaceRoot) === targetRoot) ?? projects[0];
-        this.#projectId ??=
-          existingProject?.id ??
-          (await this.#runtime.createProject(this.#workspaceRoot, "Orchestration"));
-        const threadId = await this.#runtime.launchThreadTurn({
-          projectId: this.#projectId,
-          title: `M8: ${req.step.title}`,
-          instanceId: req.providerInstanceId,
-          model: req.model,
-          prompt: req.prompt,
-          runtimeMode: req.step.permissionScope === "write" ? "full-access" : "approval-required",
-        });
-        const deadline = Date.now() + 180_000;
-        let lastOutput = "";
-        let lastToolCount = -1;
-        while (Date.now() < deadline) {
-          const wf = this.#store.get(req.workflowId);
-          if (!wf || wf.status === "cancelled" || wf.status === "paused") {
-            await this.#runtime.cancelActiveTurn(threadId).catch(() => undefined);
-            throw new Error(`Workflow ${wf?.status ?? "cancelled"} while waiting for step.`);
-          }
-          const projection = await this.#runtime.getThreadProjection(threadId);
-          const assistantMsgs = projection.messages.filter((m) => m.role === "assistant");
-          const currentOutput = assistantMsgs
-            .map((m) => m.text)
-            .filter(Boolean)
-            .join("\n\n")
-            .slice(0, 4000);
-          const toolSummaries = projection.nodes.slice(-8).map((n) => `${n.kind} (${n.status})`);
-          if (currentOutput !== lastOutput || toolSummaries.length !== lastToolCount) {
-            lastOutput = currentOutput;
-            lastToolCount = toolSummaries.length;
-            req.onProgress?.({
-              threadId,
-              outputSummary: currentOutput || undefined,
-              toolSummaries: toolSummaries.length > 0 ? toolSummaries : undefined,
-            });
-          }
-          const latestRun = projection.runs[projection.runs.length - 1];
-          if (latestRun && !ACTIVE_RUN_STATUSES.has(latestRun.status)) {
-            if (latestRun.status === "completed") {
-              return {
-                threadId,
-                outputSummary: currentOutput || `Completed ${req.step.role}`,
-                toolSummaries: toolSummaries.length > 0 ? toolSummaries : undefined,
-              };
-            }
-            const errDetail = currentOutput || `Agent run ended with status "${latestRun.status}".`;
-            throw new Error(errDetail);
-          }
-          await new Promise((r) => setTimeout(r, 400));
-        }
-        await this.#runtime.cancelActiveTurn(threadId).catch(() => undefined);
-        throw new Error(`Agent step "${req.step.title}" timed out waiting for completion.`);
-      },
-      executeDeterministicStep: async (workspaceRoot, command) => {
-        this.#trustGuard.assertCanStartManagedServer();
-        const canonicalRoot = NodeFS.realpathSync(workspaceRoot);
-        const canonicalExpected = NodeFS.realpathSync(this.#workspaceRoot);
-        if (canonicalRoot !== canonicalExpected) {
-          throw new Error("Deterministic command cwd escapes authorized workspace root.");
-        }
-        if (command.executable === "verify:html") {
-          const htmlFiles = findHtmlArtifacts(canonicalRoot);
-          if (htmlFiles.length === 0) {
-            return {
-              exitCode: 1,
-              outputSummary:
-                "No non-empty HTML file was found in the workspace after implementation.",
-            };
-          }
+      agentExecutionUnavailableReason:
+        "Workflow agent execution is blocked. No provider has verified workspace restrictions, operation approvals, and completion guarantees for this workflow.",
+      executeDeterministicStep: async (workspaceRoot, command, plan) => {
+        const canonicalRoot = this.#assertWorkflowContext(plan);
+        if (workspaceRoot !== plan.workspaceRoot) throw new Error("Verification root changed.");
+        this.#assertEnvironmentAccess(AuthFilesystemReadScope);
+        if (command.executable !== "verify:html" || command.args.length !== 0) {
           return {
-            exitCode: 0,
-            outputSummary: `Verified HTML file(s): ${htmlFiles.join(", ")}`,
+            exitCode: 1,
+            outputSummary:
+              "Workflow verification commands require a separate execution authorization and sandbox.",
           };
         }
-        try {
-          const { stdout, stderr } = await execFileAsync(command.executable, [...command.args], {
-            cwd: canonicalRoot,
-            timeout: 60_000,
-            maxBuffer: 256 * 1024,
-            shell: false,
-          });
+        const target = resolveHtmlArtifact(plan.originalTask);
+        const baseline = this.#artifactBaselines.get(plan.workflowId);
+        if (!target || !baseline) {
           return {
-            exitCode: 0,
-            outputSummary: `${stdout}\n${stderr}`.trim().slice(0, 1200) || "Command exited 0",
-          };
-        } catch (error) {
-          const err = error as {
-            code?: number;
-            stdout?: string;
-            stderr?: string;
-            message?: string;
-          };
-          return {
-            exitCode: typeof err.code === "number" ? err.code : 1,
-            outputSummary: `${err.stdout ?? ""}\n${err.stderr ?? err.message ?? ""}`
-              .trim()
-              .slice(0, 1200),
+            exitCode: 1,
+            outputSummary:
+              "HTML verification requires an explicit target file and heading, with a pre-execution snapshot.",
           };
         }
-      },
-      interruptThread: async (threadId) => {
-        await this.#runtime.cancelActiveTurn(threadId as ThreadId);
+        return verifyHtmlArtifact(canonicalRoot, target, baseline);
       },
       onDidChange: () => {
         this.#notify();
@@ -226,7 +129,13 @@ export class OrchestrationCoordinator {
       policy: this.#policy,
       activeThreadId: this.#activeThreadId,
       preferences: this.#preferences,
-      workflows: this.#store.listForThread(this.#activeThreadId),
+      workflows: this.#store
+        .listForThread(this.#activeThreadId)
+        .filter(
+          (plan) =>
+            plan.workspaceRoot === this.#workspaceRoot &&
+            plan.environmentId === this.#runtime.activeEnvironmentId,
+        ),
     };
   }
 
@@ -282,25 +191,44 @@ export class OrchestrationCoordinator {
     this.#trustGuard.assertCanStartManagedServer();
     const config = await this.#runtime.getServerConfig();
     this.#cachedProviders = config.providers;
-    if (input.threadId) {
-      this.#activeThreadId = input.threadId;
-      const projects = this.#viewStore.getProjects(config.environment.environmentId);
-      const resolvedProjectId =
-        (input.projectId as ProjectId | undefined) ??
-        this.#projectId ??
-        projects[0]?.id ??
-        (await this.#runtime.createProject(this.#workspaceRoot, "Orchestration"));
+    const environmentId = config.environment.environmentId;
+    this.#assertEnvironmentAccess();
+    if (environmentId !== this.#runtime.activeEnvironmentId) {
+      throw new Error("The managed environment changed while preparing the workflow.");
+    }
+    const canonicalRoot = this.#authorizedRoot();
+    const projects = this.#viewStore.getProjects(environmentId);
+    const project = projects.find(
+      (candidate) =>
+        (input.projectId === undefined || candidate.id === input.projectId) &&
+        NodeFS.existsSync(candidate.workspaceRoot) &&
+        NodeFS.realpathSync(candidate.workspaceRoot) === canonicalRoot,
+    );
+    if (input.projectId !== undefined && !project) {
+      throw new Error("The selected project does not match the authorized workspace.");
+    }
+    const projectId =
+      project?.id ?? (await this.#runtime.createProject(this.#workspaceRoot, "Orchestration"));
+    const threadId = input.threadId ?? this.#activeThreadId;
+    if (threadId) {
       await this.#runtime.ensureThread({
-        threadId: input.threadId as ThreadId,
-        projectId: resolvedProjectId,
+        threadId: threadId as ThreadId,
+        projectId,
         title: input.task,
       });
+      const parent = await this.#runtime.getThreadProjection(threadId as ThreadId);
+      if (parent.thread.projectId !== projectId || parent.thread.worktreePath !== null) {
+        throw new Error(
+          "The parent conversation does not belong to the authorized workspace root.",
+        );
+      }
+      this.#activeThreadId = threadId;
     }
     return this.#engine.createPlan({
       workspaceRoot: this.#workspaceRoot,
-      environmentId: this.#runtime.activeEnvironmentId ?? "local",
-      projectId: input.projectId,
-      threadId: input.threadId ?? this.#activeThreadId ?? undefined,
+      environmentId,
+      projectId,
+      threadId: threadId ?? undefined,
       task: input.task,
       policy: input.policy ?? this.#policy,
       permissionPolicy: input.permissionPolicy ?? "write",
@@ -331,7 +259,7 @@ export class OrchestrationCoordinator {
       readonly verificationCommand?: string | undefined;
     },
   ): WorkflowPlan {
-    this.#trustGuard.assertCanStartManagedServer();
+    this.#getWorkflow(workflowId);
     return this.#engine.updatePlan(workflowId, patch);
   }
 
@@ -342,18 +270,89 @@ export class OrchestrationCoordinator {
       { readonly instanceId: ProviderInstanceId; readonly model: string }
     >,
   ): Promise<WorkflowPlan> {
-    return this.#engine.approveAndRun(workflowId, overrides);
+    const plan = this.#getWorkflow(workflowId);
+    return this.#runWithArtifactBaseline(plan, () =>
+      this.#engine.approveAndRun(workflowId, overrides),
+    );
   }
 
   pause(workflowId: string): WorkflowPlan {
+    this.#getWorkflow(workflowId);
     return this.#engine.pause(workflowId);
   }
 
   async resume(workflowId: string): Promise<WorkflowPlan> {
-    return this.#engine.resume(workflowId);
+    const plan = this.#getWorkflow(workflowId);
+    return this.#runWithArtifactBaseline(plan, () => this.#engine.resume(workflowId));
   }
 
   async cancel(workflowId: string): Promise<WorkflowPlan> {
+    this.#getWorkflow(workflowId);
     return this.#engine.cancel(workflowId);
+  }
+
+  async #runWithArtifactBaseline(plan: WorkflowPlan, run: () => Promise<WorkflowPlan>) {
+    if (this.#artifactBaselines.has(plan.workflowId)) {
+      throw new Error("Workflow verification is already in progress.");
+    }
+    const target = resolveHtmlArtifact(plan.originalTask);
+    if (!target || !plan.steps.some((step) => step.command === "verify:html")) return run();
+    this.#assertEnvironmentAccess(AuthFilesystemReadScope);
+    const root = this.#authorizedRoot();
+    this.#artifactBaselines.set(plan.workflowId, captureHtmlArtifact(root, target));
+    try {
+      return await run();
+    } finally {
+      this.#artifactBaselines.delete(plan.workflowId);
+    }
+  }
+
+  #assertWorkflowContext(plan: WorkflowPlan): string {
+    const root = this.#authorizedRoot();
+    if (
+      plan.workspaceRoot !== this.#workspaceRoot ||
+      plan.environmentId !== this.#runtime.activeEnvironmentId
+    ) {
+      throw new Error("Workflow belongs to a different workspace or environment.");
+    }
+    return root;
+  }
+
+  #authorizedRoot(): string {
+    this.#trustGuard.assertCanStartManagedServer();
+    const workspace = this.#trustGuard.classify();
+    const root = NodeFS.realpathSync(this.#workspaceRoot);
+    if (
+      (workspace.kind !== "trusted-local" && workspace.kind !== "trusted-remote") ||
+      !workspace.roots.some(
+        (folder) => NodeFS.existsSync(folder) && NodeFS.realpathSync(folder) === root,
+      )
+    ) {
+      throw new Error("The workflow root is not an open trusted workspace folder.");
+    }
+    return root;
+  }
+
+  #assertEnvironmentAccess(
+    scope:
+      | typeof AuthOrchestrationOperateScope
+      | typeof AuthFilesystemReadScope = AuthOrchestrationOperateScope,
+  ) {
+    const environmentId = this.#runtime.activeEnvironmentId;
+    const session = environmentId && this.#runtime.managedSession(environmentId);
+    if (!session || !sessionGrantsScope(session, scope)) {
+      throw new Error(`The managed environment session does not grant ${scope}.`);
+    }
+  }
+
+  #getWorkflow(workflowId: string): WorkflowPlan {
+    const plan = this.#store.get(workflowId);
+    if (!plan) throw new Error("Workflow not found.");
+    this.#assertWorkflowContext(plan);
+    this.#assertEnvironmentAccess();
+    if (!plan.threadId || plan.threadId !== this.#activeThreadId) {
+      throw new Error("Open the workflow's parent conversation before changing it.");
+    }
+    return plan;
   }
 }

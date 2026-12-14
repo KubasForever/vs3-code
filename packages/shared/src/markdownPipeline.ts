@@ -1,3 +1,4 @@
+import type { Root as HastRoot } from "hast";
 import type { Paragraph, PhrasingContent, Root, RootContent } from "mdast";
 import { remarkKeepWindowsPaths } from "./markdownWindowsPaths.ts";
 import { type PluggableList, type Processor, type Transformer, unified } from "unified";
@@ -8,6 +9,7 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkCjkFriendlyGfmStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 import { remarkGithubAlerts } from "./markdownGithubAlerts.ts";
@@ -237,6 +239,42 @@ export const CHAT_MARKDOWN_REHYPE_PLUGINS: PluggableList = [
   rehypeNormalizeLocalFileLinks,
   [rehypeSanitize, CHAT_MARKDOWN_SANITIZE_SCHEMA],
 ];
+
+interface ChatMarkdownFallbackOptions {
+  readonly breaks: boolean;
+  readonly escapeHtml: boolean;
+  readonly skipHtml: boolean;
+  readonly math: boolean;
+  readonly insights: boolean;
+  readonly userMessage: boolean;
+}
+
+export function createChatMarkdownFallback(options: ChatMarkdownFallbackOptions) {
+  function applyHtmlPolicy(tree: MarkdownImageHastNode) {
+    if (!tree.children) return;
+    tree.children = tree.children.flatMap((child) => {
+      if (child.type === "raw") {
+        if (options.skipHtml) return [];
+        if (options.escapeHtml) return [{ ...child, type: "text" }];
+      }
+      applyHtmlPolicy(child);
+      return [child];
+    });
+  }
+
+  const remark = unified()
+    .use(remarkParse)
+    .use(options.breaks ? CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : CHAT_MARKDOWN_REMARK_PLUGINS);
+  if (options.userMessage) remark.use(CHAT_USER_MARKDOWN_REMARK_PLUGINS);
+  if (options.math && !options.userMessage) remark.use(remarkMath);
+  if (options.insights) remark.use(remarkAssistantInsights);
+
+  const processor = remark
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(() => applyHtmlPolicy)
+    .use(CHAT_MARKDOWN_REHYPE_PLUGINS);
+  return (source: string): HastRoot => processor.runSync(processor.parse(source));
+}
 
 const isImageNode = (node: PhrasingContent | undefined): boolean =>
   node?.type === "image" ||

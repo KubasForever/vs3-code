@@ -2,7 +2,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
 import type { ServerProvider } from "@t3tools/contracts";
-import { WorkflowEngine } from "./WorkflowEngine.ts";
+import { AgentDispatchRejected, WorkflowEngine } from "./WorkflowEngine.ts";
 import { WorkflowStore } from "./WorkflowStore.ts";
 
 export interface BenchmarkTaskResult {
@@ -71,7 +71,9 @@ export async function runEfficiencyBenchmark(
           calls += 1;
           contextBytes += Buffer.byteLength(req.prompt, "utf8");
           if (task.failFirstProvider && calls === 1) {
-            throw new Error("Simulated rate-limit failure on primary provider");
+            throw new AgentDispatchRejected(
+              "Simulated pre-dispatch rate limit on primary provider",
+            );
           }
           return {
             threadId: `thread-${req.step.id}-${calls}`,

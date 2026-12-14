@@ -21,6 +21,8 @@ import {
   sanitizeChatHast,
 } from "@t3tools/shared/markdownHast";
 
+import { createChatMarkdownFallback } from "@t3tools/shared/markdownPipeline";
+
 import { rehypeChipPunctuation } from "../components/chat/markdownChipPunctuation";
 import { rehypeHeadingIds } from "../components/chat/markdownFragments";
 import { rehypeTextDirection } from "../components/chat/markdownTextDirection";
@@ -106,9 +108,11 @@ const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
 // Browsers can disable WebAssembly (JIT off by policy, CSP); renderToHtml then falls back below.
-try {
-  initWords(new WebAssembly.Module(wordsWasm));
-} catch {}
+if (!import.meta.env.VS3CODE_WEBVIEW) {
+  try {
+    initWords(new WebAssembly.Module(wordsWasm));
+  } catch {}
+}
 
 function renderToHtml(markdown: string, options: RenderOptions): Uint8Array {
   try {
@@ -1365,8 +1369,40 @@ function applyFootnoteMode(hast: Root, mode: NonNullable<MarkdownExtensions["foo
   hast.children = kept;
 }
 
+const webviewMarkdownFallbacks = new WeakMap<
+  WordsHastOptions,
+  ReturnType<typeof createChatMarkdownFallback>
+>();
+
+function webviewMarkdownHast(text: string, options: WordsHastOptions): Root {
+  let render = webviewMarkdownFallbacks.get(options);
+  if (!render) {
+    render = createChatMarkdownFallback({
+      breaks: options.breaks,
+      escapeHtml: options.escapeHtml,
+      skipHtml: Boolean(options.extensions.preview || options.extensions.inert),
+      math: options.math,
+      insights: options.insights,
+      userMessage: options.extensions.userMessage === true,
+    });
+    webviewMarkdownFallbacks.set(options, render);
+  }
+  return finishMarkdownHast(render(text), options.extensions);
+}
+
+function finishMarkdownHast(hast: Root, extensions: MarkdownExtensions): Root {
+  if (extensions.footnotes) applyFootnoteMode(hast, extensions.footnotes);
+  if (extensions.inert) makeInert(hast);
+  if (extensions.preview) return flattenPreview(hast, extensions.preview);
+  addHeadingIds(hast);
+  addTextDirection(hast as never);
+  groupChipPunctuation(hast as never);
+  return hast;
+}
+
 /** ChatMarkdown's sanitized hast for `text`, rendered by Words. */
 export function wordsHast(text: string, options: WordsHastOptions): Root {
+  if (import.meta.env.VS3CODE_WEBVIEW) return webviewMarkdownHast(text, options);
   const { extensions } = options;
   const mathEnabled = options.math && !extensions.userMessage;
   const renderOptions: RenderOptions = {
@@ -1421,13 +1457,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
     restorePositions({ type: "root", children: [...walk.math.values()] }, insights.toOriginal);
   }
   if (walk.math.size > 0) restoreMath(hast, walk.math);
-  if (extensions.footnotes) applyFootnoteMode(hast, extensions.footnotes);
-  if (extensions.inert) makeInert(hast);
-  if (extensions.preview) return flattenPreview(hast, extensions.preview);
-  addHeadingIds(hast);
-  addTextDirection(hast as never);
-  groupChipPunctuation(hast as never);
-  return hast;
+  return finishMarkdownHast(hast, extensions);
 }
 
 export interface CodexDirectiveSource {

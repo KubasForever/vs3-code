@@ -1,3 +1,4 @@
+import katex from "katex";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -1226,15 +1227,41 @@ function markdownHeadingRenderer(level: 1 | 2 | 3 | 4 | 5 | 6) {
   };
 }
 
+function WebviewMath({ text, display }: { readonly text: string; readonly display: boolean }) {
+  let html: string;
+  try {
+    html = katex.renderToString(text, { displayMode: display, output: "mathml", trust: false });
+  } catch {
+    return <code>{text}</code>;
+  }
+  return display ? (
+    <div
+      data-vs3-display-math
+      className="overflow-x-auto"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  ) : (
+    <span dangerouslySetInnerHTML={{ __html: html }} />
+  );
+}
+
 function MarkdownCode({
   node,
   children,
   className,
   ...props
 }: ComponentProps<"code"> & { node?: HastElement | undefined }) {
-  const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip } = use(
+  const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip, mathEnabled } = use(
     ChatMarkdownRendererContext,
   );
+  if (
+    import.meta.env.VS3CODE_WEBVIEW &&
+    mathEnabled &&
+    node &&
+    hastClassName(node)?.split(/\s+/).includes("math-inline")
+  ) {
+    return <WebviewMath text={nodeToPlainText(children)} display={false} />;
+  }
   if (node?.properties?.dataInlineCode != null) {
     const codeText = nodeToPlainText(children);
     const fileLinkMeta =
@@ -1966,6 +1993,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       isStreaming,
       onRunShellCommand,
       previewMarkdownFences,
+      mathEnabled,
     } = use(ChatMarkdownRendererContext);
     const text = use(ChatMarkdownTextContext);
     const codeBlock = extractCodeBlock(children);
@@ -1974,6 +2002,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
 
     const language = extractFenceLanguage(codeBlock.className);
+    if (import.meta.env.VS3CODE_WEBVIEW && mathEnabled && language === "math") {
+      return <WebviewMath text={codeBlock.code} display />;
+    }
     const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
     const highlightedCode = (
       <RenderErrorBoundary
@@ -2202,6 +2233,13 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
         case "input":
           return node.properties.type === "checkbox" && onTaskListChange !== undefined;
         case "code": {
+          if (
+            import.meta.env.VS3CODE_WEBVIEW &&
+            state.mathEnabled &&
+            hastClassName(node)?.split(/\s+/).includes("math-inline")
+          ) {
+            return true;
+          }
           if (node.properties.dataInlineCode == null) return false;
           const codeText = hastPlainTextDeep(node);
           return (

@@ -20,10 +20,9 @@ import {
 import { READABLE_LIGHT_THEME_NAME } from "./readableSyntaxTheme";
 
 // Light mode uses a darker pierre-light so syntax stays readable on every code surface.
-export const DIFF_THEME_NAMES = {
-  light: READABLE_LIGHT_THEME_NAME,
-  dark: "pierre-dark",
-} as const;
+export const DIFF_THEME_NAMES = import.meta.env.VS3CODE_WEBVIEW
+  ? ({ light: "github-light", dark: "github-dark" } as const)
+  : ({ light: READABLE_LIGHT_THEME_NAME, dark: "pierre-dark" } as const);
 
 export type DiffThemeName = string;
 
@@ -43,6 +42,7 @@ function syntaxThemeName(theme: "light" | "dark", syntax: ThemeSyntax): string {
 
 // Imported syntax colors become a Highlights palette once it resolves; until then code keeps Pierre.
 export function resolveDiffThemeName(theme: "light" | "dark"): DiffThemeName {
+  if (import.meta.env.VS3CODE_WEBVIEW) return DIFF_THEME_NAMES[theme];
   const syntax = getAppliedThemeSyntax(theme);
   if (!syntax) return DIFF_THEME_NAMES[theme];
   const name = syntaxThemeName(theme, syntax);

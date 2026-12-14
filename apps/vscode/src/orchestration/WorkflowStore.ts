@@ -142,30 +142,29 @@ export class WorkflowStore {
 }
 
 export function reconcileInterruptedPlan(plan: WorkflowPlan): WorkflowPlan {
-  if (plan.status !== "running" && plan.status !== "queued") {
+  const hadActiveStep = plan.steps.some(
+    (step) => step.status === "running" || step.status === "awaiting_agent_approval",
+  );
+  if (
+    plan.status !== "running" &&
+    plan.status !== "queued" &&
+    plan.status !== "awaiting_agent_approval" &&
+    !(plan.status === "paused" && hadActiveStep)
+  ) {
     return plan;
   }
-  let hasUnknownWrite = false;
-  const steps: WorkflowStep[] = plan.steps.map((step) => {
-    if (step.status !== "running") return step;
-    if (step.permissionScope === "write") {
-      hasUnknownWrite = true;
-      return {
-        ...step,
-        status: "interrupted_unknown",
-        error:
-          "Write step was interrupted by host restart; verify workspace state before resuming.",
-      };
-    }
-    return {
-      ...step,
-      status: "paused",
-      error: "Read/verification step interrupted by restart; safe to resume.",
-    };
-  });
+  const steps: WorkflowStep[] = plan.steps.map((step) =>
+    step.status === "running" || step.status === "awaiting_agent_approval"
+      ? {
+          ...step,
+          status: "interrupted_unknown",
+          error: "The previous execution was interrupted. Its outcome could not be established.",
+        }
+      : step,
+  );
   return {
     ...plan,
-    status: hasUnknownWrite ? "interrupted_unknown" : "paused",
+    status: "interrupted_unknown",
     steps,
     updatedAt: new Date().toISOString(),
   };

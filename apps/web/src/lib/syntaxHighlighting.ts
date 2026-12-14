@@ -13,7 +13,9 @@ import { DIFF_THEME_NAMES } from "./diffRendering";
  * Shiki and never backtrack like Shiki's JS regex engine. Only one highlighter
  * type can be active per thread, so every creation site must pass this value.
  */
-export const PREFERRED_HIGHLIGHTER: HighlighterTypes = "highlights";
+export const PREFERRED_HIGHLIGHTER: HighlighterTypes = import.meta.env.VS3CODE_WEBVIEW
+  ? "shiki-js"
+  : "highlights";
 
 const highlighterPromiseCache = new Map<string, Promise<DiffsHighlighter>>();
 
